@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Kalam — voice-only exam writing</title>
+  <meta name="description" content="Kalam lets visually impaired students write exams by voice alone. It writes exactly what the student says.">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div id="browser-warning" class="banner red" hidden></div>
+  <div id="alert-banner" class="banner red" role="alert" hidden></div>
+
+  <!-- 4.1 Setup (invigilator) -->
+  <main id="screen-setup" class="screen">
+    <h1>Kalam <span class="ta">கலாம்</span></h1>
+    <p class="lead">Voice-only exam writing. Kalam writes exactly what the student says — it never generates, completes or corrects answers.</p>
+
+    <section id="resume-box" class="card notice" hidden>
+      <p id="resume-text"></p>
+      <button id="btn-resume-yes" class="btn">Yes, resume</button>
+      <button id="btn-resume-no" class="btn secondary">Start fresh</button>
+    </section>
+
+    <section class="card">
+      <h2>Exam setup <small>(invigilator)</small></h2>
+      <label>Student name <input id="in-name" type="text" autocomplete="off" placeholder="e.g. Kavya"></label>
+      <fieldset>
+        <legend>Medium</legend>
+        <label class="radio"><input type="radio" name="medium" value="ta" checked> Tamil (ta-IN)</label>
+        <label class="radio"><input type="radio" name="medium" value="en"> English (en-IN)</label>
+      </fieldset>
+      <label>Exam length (minutes) <input id="in-minutes" type="number" min="1" max="180" value="30"></label>
+      <p id="paper-info" class="muted"></p>
+    </section>
+
+    <section class="card">
+      <h2>Checks</h2>
+      <ul id="voice-check" class="checks"></ul>
+      <p id="voice-warning" class="warn" hidden>Tamil voice not installed. Kalam will speak romanised Tamil with an Indian English voice.</p>
+      <p id="rec-mode" class="muted"></p>
+      <button id="btn-mictest" class="btn secondary">Mic &amp; speaker check</button>
+      <p id="mictest-out" class="mictest" aria-live="polite"></p>
+    </section>
+
+    <button id="btn-start" class="btn big">Start exam</button>
+    <p class="muted small">Headphones recommended. The student never needs the screen after Start.</p>
+  </main>
+
+  <!-- 4.2 Exam -->
+  <main id="screen-exam" class="screen" hidden>
+    <header class="topbar">
+      <span id="t-name" class="t-name"></span>
+      <span id="t-q" class="t-q"></span>
+      <span id="t-timer" class="t-timer" aria-label="Time left"></span>
+      <span id="t-status" class="pill">Listening</span>
+    </header>
+    <nav id="tabs" class="tabs" aria-label="Questions"></nav>
+    <section class="question">
+      <h2 id="q-label"></h2>
+      <p id="q-text" class="q-text"></p>
+    </section>
+    <section class="answer" aria-label="Current answer">
+      <ol id="lines" class="lines"></ol>
+      <p id="buffer" class="buffer"></p>
+      <p id="interim" class="interim"></p>
+      <p id="spelling" class="spelling" hidden></p>
+    </section>
+    <section class="log">
+      <h3>Event log</h3>
+      <ul id="events"></ul>
+    </section>
+    <footer class="invig">
+      <span class="muted small">Invigilator:</span>
+      <button id="btn-pause" class="btn small secondary">Pause</button>
+      <button id="btn-resume" class="btn small secondary" disabled>Resume</button>
+      <button id="btn-end" class="btn small danger">End exam</button>
+    </footer>
+  </main>
+
+  <!-- 4.3 Done -->
+  <main id="screen-done" class="screen" hidden>
+    <h1>Exam submitted</h1>
+    <p id="done-text" class="lead"></p>
+    <button id="btn-pdf" class="btn">Download PDF again</button>
+    <button id="btn-json" class="btn secondary">Download verification history (JSON)</button>
+    <button id="btn-new" class="btn secondary">New exam</button>
+  </main>
+
+  <!-- 4.4 Developer panel (?dev=1) -->
+  <aside id="dev-panel" class="dev" hidden>
+    <h3>Dev: simulate utterance</h3>
+    <input id="dev-text" type="text" placeholder="e.g. Kalam, read question one — press Enter" autocomplete="off">
+    <div class="dev-row">
+      <label class="radio"><input type="radio" name="dev-final" value="final" checked> Final</label>
+      <label class="radio"><input type="radio" name="dev-final" value="interim"> Interim</label>
+      <label>Confidence <input id="dev-conf" type="range" min="0" max="1" step="0.05" value="0.9"> <output id="dev-conf-out">0.90</output></label>
+    </div>
+  </aside>
+
+  <!-- 7.3 Online recognition approval -->
+  <dialog id="modal-online">
+    <p id="modal-text"></p>
+    <div class="modal-actions">
+      <button id="btn-install" class="btn secondary" hidden>Download on-device model</button>
+      <button id="btn-approve" class="btn">Approve</button>
+      <button id="btn-cancel" class="btn secondary">Cancel</button>
+    </div>
+  </dialog>
+
+  <div id="live" class="sr-only" aria-live="polite"></div>
+  <div id="print-area"></div>
+
+  <script src="vendor/html2pdf.bundle.min.js" defer></script>
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>

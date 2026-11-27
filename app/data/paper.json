@@ -1,0 +1,10 @@
+{
+  "subject": "Class 10 Science",
+  "short": "Science",
+  "minutes": 30,
+  "questions": [
+    { "id": 1, "en": "What is photosynthesis?", "ta": "ஒளிச்சேர்க்கை என்றால் என்ன?", "roman": "Olicherkkai endraal enna?" },
+    { "id": 2, "en": "Name the parts of the human heart.", "ta": "மனித இதயத்தின் பாகங்களைக் குறிப்பிடுக.", "roman": "Manidha idhayaththin paagangalai kurippiduga." },
+    { "id": 3, "en": "Explain Ohm's law with its formula.", "ta": "ஓம் விதியை அதன் சூத்திரத்துடன் விளக்குக.", "roman": "Ohm vidhiyai adhan soothiraththudan vilakkuga." }
+  ]
+}

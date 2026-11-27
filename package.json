@@ -1,0 +1,9 @@
+{
+  "name": "kalam",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Voice-only exam writing for visually impaired students. No runtime dependencies.",
+  "type": "module",
+  "scripts": { "test": "node tests/run.js" },
+  "license": "MIT"
+}
