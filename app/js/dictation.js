@@ -1,17 +1,22 @@
 // dictation.js — sentence buffering, glossary flagging, yes/no confirmation, spelling mode.
 // Writes exactly what was recognised: no translation, no grammar fixes, only the first letter of a line is capitalised.
-import { stripWake, parseCommand, parseYesNo, parseSpelling, isSpellingLike, tokens } from './commands.js';
+import { interpretUtterance, parseYesNo, parseSpelling, isSpellingLike, tokens, normalize, isWakeOnly } from './commands.js';
 import { findFlags } from './glossary.js';
-import { addLine, findLine, pushUndo, replaceWord, addHistory, currentLine, answer } from './state.js';
+import { addLine, findLine, pushUndo, replaceWord, addHistory, currentLine, answer, deleteCurrentLine, lowConfThreshold, confirmLevel } from './state.js';
 import { P } from './prompts.js';
 import * as sounds from './sounds.js';
 
 const COMMIT_PAUSE_MS = 2000;
 const ANSWER_TIMEOUT_MS = 8000;
+/** Default recogniser confidence below which a sentence is read back (the setup "Confirmations" level changes it). */
+export const LOW_CONF = 0.75;
+const round2 = (n) => Math.round((n || 0) * 100) / 100;
 
 /**
  * ctx: { exam(), glossaryIndex, say(prompt) -> Promise, log(msg), changed(), render(),
- *        runCommand(cmd, raw), recognizer, medium(), isPaused() }
+ *        runCommand(cmd, raw), recognizer, medium(), isPaused(), commitPauseMs?, answerTimeoutMs?,
+ *        heard?(entry), commandWindowOpen?(), closeCommandWindow?() }
+ * (the two optional timings exist so tests do not have to wait 2 s / 8 s; the pause length otherwise comes from the exam)
  */
 export function createDictation(ctx) {
   let buffer = [];
@@ -40,7 +45,7 @@ export function createDictation(ctx) {
         await ctx.say(p.prompt);
         if (pending === p) arm(p);
       } else finishAsk({ answer: 'timeout' });
-    }, ANSWER_TIMEOUT_MS);
+    }, ctx.answerTimeoutMs ?? ANSWER_TIMEOUT_MS);
   }
   function finishAsk(result) {
     const p = pending;
@@ -50,17 +55,28 @@ export function createDictation(ctx) {
     ctx.render();
     p.resolve(result);
   }
-  async function answerInput(text) {
-    const w = stripWake(text);
-    const yn = parseYesNo(text);
+  async function answerInput(text, alts = []) {
+    const cands = [text, ...alts.map((a) => a.transcript)];
+    // Yes/no (with its mis-hearing aliases) is only accepted while Kalam is actually waiting for it.
+    const yn = cands.map((c) => parseYesNo(c || '')).find(Boolean);
     if (yn) return finishAsk({ answer: yn });
+    const said = interpretUtterance(text, alts, { waiting: true });
     if (pending.kind === 'flag') {
-      if (tokens(w.rest).some((t) => t.startsWith('spell') || t.startsWith('ஸ்பெல்'))) return finishAsk({ answer: 'spell' });
-      if (!w.isCommand && isSpellingLike(text)) return finishAsk({ answer: 'spell', letters: parseSpelling(text) });
+      const own = said.kind === 'command' ? tokens(said.cmd.intent === 'SPELL' ? 'spell' : '') : [];
+      if (own.length || (said.kind !== 'dictation' && tokens(text).some((t) => t.startsWith('spell') || t.startsWith('ஸ்பெல்')))) return finishAsk({ answer: 'spell' });
+      if (said.kind === 'dictation' && isSpellingLike(text)) return finishAsk({ answer: 'spell', letters: parseSpelling(text) });
     }
-    if (w.isCommand) {
-      const cmd = parseCommand(w.rest);
-      if (cmd.intent !== 'UNKNOWN') { finishAsk({ answer: 'cancel' }); return ctx.runCommand(cmd, text); }
+    if (said.kind === 'command') {
+      const p = pending;
+      if (said.cmd.intent === 'HELP') { // while waiting for yes/no, help is only about yes/no
+        ctx.heard && ctx.heard({ text, alts: alts.map((a) => a.transcript), decision: 'command:HELP (yes/no help)' });
+        await ctx.say(P.sayYesNo());
+        if (pending === p) arm(p);
+        return;
+      }
+      ctx.heard && ctx.heard({ text, alts: alts.map((a) => a.transcript), decision: `command:${said.cmd.intent}` });
+      finishAsk({ answer: 'cancel' });
+      return ctx.runCommand(said.cmd, text);
     }
     const p = pending;
     await ctx.say(P.sayYesNo());
@@ -68,27 +84,59 @@ export function createDictation(ctx) {
   }
 
   // ---------- dictation ----------
+  const pauseMs = () => ctx.commitPauseMs ?? ctx.exam()?.pauseMs ?? COMMIT_PAUSE_MS;
+
   function onInterim() {
-    if (buffer.length && !pending && !spelling) { clearTimeout(commitTimer); commitTimer = setTimeout(commit, COMMIT_PAUSE_MS); }
+    if (buffer.length && !pending && !spelling) { clearTimeout(commitTimer); commitTimer = setTimeout(commit, pauseMs()); }
   }
 
-  /** Main entry for every final transcript. */
-  async function onFinal(text, confidence) {
-    if (pending) return answerInput(text);
-    if (spelling) return spellInput(text);
-    const w = stripWake(text);
-    if (w.isCommand) {
+  /**
+   * Main entry for every final transcript. `alternatives` = [{ transcript, confidence }] from the recogniser, best first.
+   * opts.forceCommand: the student held Space, so the whole utterance is a command.
+   */
+  async function onFinal(text, confidence, alternatives = [], opts = {}) {
+    const heard = (decision) => ctx.heard && ctx.heard({ text, alts: alternatives.map((a) => a.transcript), confidence, decision });
+    if (pending) return answerInput(text, alternatives);
+    if (spelling) return spellInput(text, alternatives);
+    const r = interpretUtterance(text, alternatives, { forced: !!opts.forceCommand, windowed: !opts.forceCommand && !!(ctx.commandWindowOpen && ctx.commandWindowOpen()) });
+    if (r.kind === 'command') {
+      heard(`command:${r.cmd.intent}${r.via ? ` (alternative ${r.via + 1})` : ''}${r.windowed ? ' (follow-up window)' : ''}`);
+      if (r.pre) buffer.push({ text: r.pre, confidence, alts: [] }); // said before "Kalam": that part is still dictation
       flush();
-      return ctx.runCommand(parseCommand(w.rest), text);
+      return ctx.runCommand(r.cmd, text);
     }
+    if (r.kind === 'unmatched' && r.atStart && isWakeOnly(text) && ctx.armCommand) {
+      // "Kalam" … pause … "read question one": Chrome often sends "Kalam" as its own result. Wait for the command.
+      heard('wake word only');
+      flush();
+      return ctx.armCommand();
+    }
+    if (r.kind === 'unmatched' && r.atStart) {
+      heard('no-match');
+      flush();
+      return ctx.runCommand({ intent: 'UNKNOWN' }, text);
+    }
+    // Plain dictation. A "Kalam" in the middle that matched no command stays part of the sentence.
     if (!text.trim() || (confidence > 0 && confidence < 0.4)) {
       ctx.log(`Noise / low confidence (${confidence.toFixed(2)}): "${text}"`);
+      heard('noise');
       return ctx.say(P.noisy());
     }
-    buffer.push({ text: text.trim(), confidence });
+    heard(r.kind === 'unmatched' ? 'dictation (wake word inside, no command matched)' : 'dictation');
+    ctx.closeCommandWindow && ctx.closeCommandWindow();
+    buffer.push({ text: text.trim(), confidence, alts: alternatives });
     ctx.render();
     clearTimeout(commitTimer);
-    commitTimer = setTimeout(commit, COMMIT_PAUSE_MS);
+    commitTimer = setTimeout(commit, pauseMs());
+  }
+
+  /** Second-best recogniser transcript, only when the line is a single recognised phrase. */
+  function pickAlternative(parts) {
+    if (parts.length !== 1) return null;
+    const { text, alts = [] } = parts[0];
+    const same = normalize(text);
+    const alt = alts.slice(1).map((a) => (a.transcript || '').trim()).find((t) => t && normalize(t) !== same);
+    return alt || null;
   }
 
   /** Commit the buffer now without asking about flags (used before a command runs). */
@@ -109,19 +157,93 @@ export function createDictation(ctx) {
     const exam = ctx.exam();
     const text = capitaliseFirst(parts.map((p) => p.text).join(' '));
     const confs = parts.map((p) => p.confidence).filter((c) => c > 0);
-    const minConf = confs.length ? Math.min(...confs) : 0;
+    const minConf = confs.length ? Math.min(...confs) : 0; // 0 = the browser gave no confidence value
+    const alt = textOverride ? null : pickAlternative(parts);
     pushUndo(exam, 'write line');
-    const line = addLine(exam, text, { lowConf: minConf > 0 && minConf < 0.75, confidence: minConf });
+    const lowConf = minConf > 0 && minConf < lowConfThreshold(exam);
+    const line = addLine(exam, text, { lowConf, confidence: round2(minConf) });
     line.flags = findFlags(text, ctx.glossaryIndex).map((f) => ({ word: f.word, suggestion: f.suggestion, status: 'pending' }));
     sounds.click();
-    ctx.log(`Saved line ${answer(exam).cursor + 1}: "${text}"${line.lowConf ? ' (low confidence)' : ''}`);
+    ctx.log(`Saved line ${answer(exam).cursor + 1}: "${text}"${line.lowConf ? ` (low confidence ${line.confidence})` : ''}`);
     line.flags.forEach((f) => ctx.log(`Flagged: ${f.word} → ${f.suggestion}?`));
     ctx.changed();
+    const lineNo = answer(exam).cursor + 1;
     if (!askFlags) {
-      line.flags.forEach((f) => addHistory(exam, { line: answer(exam).cursor + 1, heard: f.word, suggestion: f.suggestion, outcome: 'kept_unconfirmed' }));
+      // A command interrupted: nothing was read back, so record what is still unverified.
+      if (line.lowConf) addHistory(exam, { line: lineNo, heard: text, suggestion: '', outcome: 'unverified_low_confidence', confidence: line.confidence });
+      line.flags.forEach((f) => addHistory(exam, { line: lineNo, heard: f.word, suggestion: f.suggestion, outcome: 'kept_unconfirmed' }));
       return;
     }
-    if (line.flags.length) processFlags(line.id);
+    const readBack = confirmLevel(exam) === 'careful' || line.lowConf;
+    if (readBack || line.flags.length) processLine(line.id, readBack, alt);
+  }
+
+  /** Read back the sentence first (if uncertain), then ask about each flagged glossary word. */
+  async function processLine(lineId, readBack, alt) {
+    if (readBack && !(await verifyLine(lineId, alt))) return;
+    await processFlags(lineId);
+  }
+
+  /**
+   * Voice verification of a sentence the recogniser was unsure about (or every sentence in careful mode).
+   * Resolves true if the line is still in the answer and should carry on to flag checks.
+   */
+  async function verifyLine(lineId, alt) {
+    let found = findLine(ctx.exam(), lineId);
+    if (!found) return false;
+    const heard = found.line.text;
+    const conf = found.line.confidence;
+    const r = await ask(P.verifyLine(heard), 'verify');
+    found = findLine(ctx.exam(), lineId);
+    if (!found) return false;
+    const exam = ctx.exam();
+    const line = found.line;
+    const lineNo = found.i + 1;
+    if (r.answer === 'yes') {
+      line.lowConf = false;
+      line.verified = 'voice';
+      addHistory(exam, { line: lineNo, heard, suggestion: '', outcome: 'verified', confidence: conf });
+      ctx.log(`Verified by student: line ${lineNo}`);
+      ctx.changed();
+      return true;
+    }
+    if (r.answer === 'no') {
+      if (alt) {
+        const r2 = await ask(P.verifyAlt(alt), 'verify');
+        const again = findLine(ctx.exam(), lineId);
+        if (!again) return false;
+        if (r2.answer === 'yes') {
+          pushUndo(exam, 'use alternative');
+          again.line.text = capitaliseFirst(alt);
+          again.line.lowConf = false;
+          again.line.verified = 'voice';
+          again.line.flags = findFlags(again.line.text, ctx.glossaryIndex).map((f) => ({ word: f.word, suggestion: f.suggestion, status: 'pending' }));
+          addHistory(exam, { line: again.i + 1, heard, suggestion: alt, outcome: 'alternative_chosen', confidence: conf });
+          ctx.log(`Alternative chosen: "${alt}"`);
+          ctx.changed();
+          return true;
+        }
+        if (r2.answer === 'cancel') return false;
+      }
+      const now = findLine(ctx.exam(), lineId);
+      if (!now) return false;
+      pushUndo(exam, 'reject line');
+      exam.q = now.q;
+      answer(exam).cursor = now.i;
+      deleteCurrentLine(exam);
+      addHistory(exam, { line: now.i + 1, heard, suggestion: '', outcome: 'reheard', confidence: conf });
+      ctx.log(`Rejected by student, asked to repeat: "${heard}"`);
+      ctx.changed();
+      await ctx.say(P.verifyRetry());
+      return false;
+    }
+    // timeout (no answer) or a command interrupted the question: keep the words, record that nobody confirmed them
+    addHistory(exam, { line: lineNo, heard, suggestion: '', outcome: 'unverified_low_confidence', confidence: conf });
+    ctx.log(`Not verified: line ${lineNo}`);
+    ctx.changed();
+    if (r.answer === 'cancel') return false;
+    await ctx.say(P.keptWord());
+    return true;
   }
 
   async function processFlags(lineId) {
@@ -132,7 +254,11 @@ export function createDictation(ctx) {
       const flag = found.line.flags.find((f) => f.status === 'pending');
       if (!flag) return;
       const lineNo = found.i + 1;
-      const r = await ask(P.confirmWord(flag.suggestion), 'flag');
+      // The spelling option is explained the first time only; after that the question is just the word.
+      const told = (exam.told = exam.told || { spellOption: false, spellHow: false });
+      const first = !told.spellOption;
+      told.spellOption = true;
+      const r = await ask(first ? P.confirmWordFirst(flag.suggestion) : P.confirmWord(flag.suggestion), 'flag');
       const now = findLine(ctx.exam(), lineId);
       const f = now && now.line.flags.find((x) => x.word === flag.word && x.status === 'pending');
       if (!f) return;
@@ -170,7 +296,10 @@ export function createDictation(ctx) {
       ctx.recognizer.setLang('en-IN');
       ctx.log(`Spelling mode${target.word ? ` for "${target.word}"` : ''}`);
       ctx.render();
-      ctx.say(P.spellStart());
+      const exam = ctx.exam();
+      const told = (exam.told = exam.told || { spellOption: false, spellHow: false });
+      ctx.say(told.spellHow ? P.spellPrompt() : P.spellStart()); // how it works is said once per exam
+      told.spellHow = true;
     });
   }
 
@@ -184,17 +313,20 @@ export function createDictation(ctx) {
 
   const spokenLetters = (letters) => letters.map((l) => (l === ' ' ? 'space' : l.toUpperCase())).join(', ');
 
-  async function spellInput(text) {
-    const w = stripWake(text);
-    const toks = tokens(w.rest);
-    const intent = w.isCommand ? parseCommand(w.rest).intent : toks.length === 1 && ['done', 'finished', 'undo'].includes(toks[0]) ? (toks[0] === 'undo' ? 'UNDO' : 'SPELL_END') : null;
+  async function spellInput(text, alts = []) {
+    const r = interpretUtterance(text, alts, { waiting: true });
+    const toks = tokens(text);
+    const bare = toks.length === 1 ? toks[0] : null; // a plain "done" or "undo" without "Kalam"
+    const intent = r.kind === 'command' ? r.cmd.intent : bare === 'undo' ? 'UNDO' : ['done', 'finished'].includes(bare) ? 'SPELL_END' : null;
+    if (r.kind !== 'dictation') ctx.heard && ctx.heard({ text, alts: alts.map((a) => a.transcript), decision: r.kind === 'command' ? `spelling:${intent}` : 'no-match' });
     if (intent === 'UNDO') {
       spelling.letters.pop();
       ctx.render();
       return ctx.say(P.letterRemoved(spokenLetters(spelling.letters) || '-'));
     }
     if (intent === 'SPELL_END') return finishSpelling();
-    if (w.isCommand) return ctx.say(P.spellingOnly());
+    if (intent === 'HELP') return ctx.say(P.spellHelp()); // in spelling mode help is only about spelling
+    if (r.kind !== 'dictation') return ctx.say(P.spellingOnly());
     const letters = parseSpelling(text);
     if (!letters.length) return;
     spelling.letters.push(...letters);
@@ -239,6 +371,8 @@ export function createDictation(ctx) {
     onInterim,
     flush,
     ask,
+    /** Test hook: commit the buffer now, asking about flags and read-back. */
+    commitNow: () => commit(),
     startSpelling,
     /** Write an utterance verbatim (used for "should I write it?" after a misheard command). */
     writeVerbatim: (text, confidence) => commit({ textOverride: text, confOverride: confidence }),

@@ -5,13 +5,28 @@ import { findWord } from './glossary.js';
 const UNDO_LIMIT = 50;
 let undoStack = [];
 
-export function createExam({ name, medium, minutes, paper }) {
+/**
+ * Confirmation levels = recogniser confidence below which a sentence counts as uncertain and is read back.
+ * 'careful' reads back every sentence (it still flags only sentences under 0.75 as uncertain).
+ */
+export const CONFIRM_LEVELS = { fewer: 0.5, normal: 0.75, careful: 0.75 };
+export const PAUSE_CHOICES = [2000, 3000, 4000];
+/** Level of an exam; older saved exams only had the `verifyAll` flag. */
+export const confirmLevel = (exam) => (CONFIRM_LEVELS[exam.confirmLevel] ? exam.confirmLevel : exam.verifyAll ? 'careful' : 'normal');
+export const lowConfThreshold = (exam) => CONFIRM_LEVELS[confirmLevel(exam)];
+
+export function createExam({ name, medium, minutes, paper, verifyAll = false, confirmLevel: level = null, pauseMs = 2000 }) {
   undoStack = [];
+  const lvl = CONFIRM_LEVELS[level] ? level : verifyAll ? 'careful' : 'normal';
   return {
     version: 1,
     name,
     medium,
     minutes,
+    confirmLevel: lvl, // fewer | normal | careful
+    verifyAll: lvl === 'careful', // kept for older saved exams
+    pauseMs: PAUSE_CHOICES.includes(pauseMs) ? pauseMs : 2000, // silence before a spoken line is saved
+    told: { spellOption: false, spellHow: false }, // one-time explanations already given in this exam
     subject: paper.subject,
     startedAt: Date.now(),
     remainingSec: minutes * 60,
@@ -71,6 +86,27 @@ export function deleteCurrentLine(exam) {
   if (a.cursor < 0) return null;
   const [removed] = a.lines.splice(a.cursor, 1);
   a.cursor = a.lines.length ? Math.max(0, a.cursor - 1) : -1;
+  return removed;
+}
+
+/** Remove every line of an answer as ONE undo step. Returns the removed lines. */
+export function deleteAnswerLines(exam, q = exam.q) {
+  const a = exam.answers[q];
+  if (!a.lines.length) return [];
+  pushUndo(exam, 'delete answer');
+  const removed = a.lines.splice(0);
+  a.cursor = -1;
+  a.nextPoint = false;
+  return removed;
+}
+
+/** Remove the last n lines of the current answer as ONE undo step. Returns the removed lines, or null if there are fewer than n. */
+export function deleteLastLines(exam, n, q = exam.q) {
+  const a = exam.answers[q];
+  if (!(n >= 1) || a.lines.length < n) return null;
+  pushUndo(exam, 'delete lines');
+  const removed = a.lines.splice(a.lines.length - n, n);
+  a.cursor = a.lines.length - 1;
   return removed;
 }
 

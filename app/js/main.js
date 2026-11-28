@@ -1,5 +1,7 @@
 // main.js — boot, screen switching, command execution and wiring.
-import { createExam, answer, currentLine, findLine, pushUndo, undo, deleteCurrentLine, addHistory, unanswered, pointNumbers, pruneFlags } from './state.js';
+import { createExam, answer, currentLine, findLine, pushUndo, undo, deleteCurrentLine, deleteAnswerLines, deleteLastLines, addHistory, unanswered, pointNumbers, pruneFlags } from './state.js';
+import { setAliases, hasWakeWord, parseYesNo } from './commands.js';
+import { createHelp } from './help.js';
 import { createRecognizer, recognitionSupported, checkOnDevice, installOnDevice } from './recognizer.js';
 import { createSpeaker } from './speaker.js';
 import { createDictation } from './dictation.js';
@@ -9,6 +11,7 @@ import { saveExam, loadExam, clearExam } from './storage.js';
 import { exportPdf, downloadHistory, pdfFileName, historyFileName } from './exporter.js';
 import * as sounds from './sounds.js';
 import { P } from './prompts.js';
+import { summarize, summaryText } from './report.js';
 
 const params = new URLSearchParams(location.search);
 const DEV = params.get('dev') === '1';
@@ -35,12 +38,19 @@ let intervals = [];
 let examStartedAt = 0;
 let micReady = false;
 let ignoreFocusUntil = 0;
+let heardLog = []; // every final transcript with the recogniser's alternatives and what Kalam decided (shown in ?dev=1)
+let windowUntil = 0; // follow-up window: for a few seconds after a command, short commands work without "Kalam"
+let windowTimer = null;
+let commandArmedUntil = 0; // Space pressed: the next thing said is a command
+let spaceHeld = false;
+const WINDOW_MS = 6000;
 
 const speaker = createSpeaker({
-  onSpoken: (text) => { $('live').textContent = text; log(`Kalam: ${text}`); },
+  onSpoken: (text) => { $('live').textContent = text; $('caption').textContent = text; log(`Kalam: ${text}`); },
   onStateChange: (speaking) => { if (!speaking) lastSpeechAt = Date.now(); renderStatus(); },
 });
 const say = (prompt) => speaker.speak(prompt[speaker.mode] ?? prompt.en);
+const help = createHelp({ say });
 
 const dict = createDictation({
   exam: () => exam,
@@ -53,6 +63,17 @@ const dict = createDictation({
   runCommand,
   medium: () => exam.medium,
   isPaused: () => paused,
+  heard: recordHeard,
+  commandWindowOpen: () => Date.now() < windowUntil,
+  closeCommandWindow: () => closeWindow(),
+  // "Kalam" said on its own: the next thing said is the command
+  armCommand: () => {
+    sounds.beep();
+    commandArmedUntil = Date.now() + 8000;
+    log('Heard "Kalam" — say the command');
+    renderStatus();
+    setTimeout(renderStatus, 8100);
+  },
 });
 
 const medium = () => document.querySelector('input[name=medium]:checked').value;
@@ -72,9 +93,10 @@ function banner(text) { const b = $('alert-banner'); b.textContent = text; b.hid
 
 // ---------------- setup screen ----------------
 async function boot() {
-  const [p, g] = await Promise.all([fetch('data/paper.json').then((r) => r.json()), fetch('data/glossary.json').then((r) => r.json())]);
+  const [p, g, common, aliases] = await Promise.all(['paper', 'glossary', 'common-words', 'aliases'].map((n) => fetch(`data/${n}.json`).then((r) => r.json())));
+  setAliases(aliases);
   paper = p;
-  glossaryIndex = buildIndex(g);
+  glossaryIndex = buildIndex(g, common);
   const urlMin = parseInt(params.get('minutes'), 10);
   $('in-minutes').value = urlMin > 0 ? urlMin : paper.minutes;
   $('paper-info').textContent = `${paper.subject} · ${paper.questions.length} questions`;
@@ -104,19 +126,26 @@ async function boot() {
 function browserCheck() {
   const ua = navigator.userAgent;
   const chrome = !!window.chrome && /Chrome\//.test(ua) && !/Edg\/|OPR\/|SamsungBrowser|YaBrowser/.test(ua) && !/Mobile|Android/.test(ua) && !navigator.brave;
-  if (chrome && recognitionSupported() && window.speechSynthesis) return;
+  const supported = recognitionSupported() && !!window.speechSynthesis;
+  if (chrome && supported) return;
   const w = $('browser-warning');
   w.hidden = false;
-  w.textContent = 'Kalam needs the latest desktop Google Chrome (it uses Chrome\'s built-in Web Speech API). This browser is not supported.'
-    + (DEV ? ' Dev mode: you can still drive the flow with typed utterances.' : '');
-  if (!DEV) $('btn-start').disabled = true;
+  if (!supported) {
+    // Nothing can be spoken or recognised here: say so, and offer the typed demo mode so the flow can still be tried.
+    w.innerHTML = 'This browser has no Web Speech API, so Kalam cannot listen or speak here. Open it in desktop Google Chrome, or '
+      + '<a href="?dev=1">try the typed demo mode</a> (type what the student would say).';
+    if (!DEV) $('btn-start').disabled = true;
+  } else {
+    // Edge, Opera, Brave etc. expose the same API; let the user try, but be honest that Chrome is what we test.
+    w.textContent = 'Kalam is built and tested on desktop Google Chrome. This browser may work, but speech recognition can fail here.';
+  }
 }
 
 function voiceCheck() {
   const v = speaker.voiceInfo();
   $('voice-check').innerHTML = `
-    <li class="${v.tamil ? 'ok' : 'bad'}">Tamil voice (ta): ${v.tamil ? esc(v.tamil.name) : 'not installed'}</li>
-    <li class="${v.enIN ? 'ok' : 'bad'}">Indian English voice (en-IN): ${v.enIN ? esc(v.enIN.name) : `not found${v.en ? ` — will use ${esc(v.en.name)}` : ''}`}</li>`;
+    <li class="${v.tamil ? 'ok' : 'bad'}" title="${esc(v.tamil ? v.tamil.name : '')}">Tamil voice: ${v.tamil ? 'installed' : 'not installed'}</li>
+    <li class="${v.enIN ? 'ok' : 'bad'}" title="${esc((v.enIN || v.en || {}).name || '')}">Indian English voice: ${v.enIN ? 'installed' : v.en ? 'using US/UK English' : 'none'}</li>`;
   $('voice-warning').hidden = !(medium() === 'ta' && !v.tamil);
 }
 
@@ -126,9 +155,9 @@ async function recModeCheck() {
   if (!recognitionSupported()) { el.textContent = 'Speech recognition: not supported in this browser.'; return; }
   const st = await checkOnDevice(langsNeeded(m));
   el.textContent = {
-    available: 'Recognition: on-device — audio stays on this computer.',
-    downloadable: 'Recognition: on-device model can be downloaded at Start; otherwise the browser\'s online speech service is used (needs approval).',
-  }[st] || 'Recognition: on-device not available — audio will go to the browser\'s online speech service (approval needed at Start).';
+    available: 'Recognition: on this computer (audio stays here).',
+    downloadable: 'Recognition: Chrome\'s online service, or download the on-device model at Start.',
+  }[st] || 'Recognition: Chrome\'s online speech service (you approve this at Start).';
 }
 
 /** Decide on-device vs online recognition before any audio is captured. Never switches mid-exam. */
@@ -199,7 +228,7 @@ function stopMicTest() {
   clearTimeout(micTest.timeout);
   micTest.stop();
   micTest = null;
-  $('btn-mictest').textContent = 'Mic & speaker check';
+  $('btn-mictest').textContent = 'Test microphone & speaker';
 }
 
 function resumeCheck() {
@@ -224,7 +253,14 @@ async function startExam(resumed = null) {
   const m = resumed ? resumed.medium : medium();
   if (!(await ensureRecMode(m))) { exitFs(); return; }
   const minutes = Math.min(180, Math.max(1, parseInt($('in-minutes').value, 10) || paper.minutes));
-  exam = resumed || createExam({ name: $('in-name').value.trim() || 'Student', medium: m, minutes, paper });
+  exam = resumed || createExam({
+    name: $('in-name').value.trim() || 'Student', medium: m, minutes, paper,
+    confirmLevel: $('in-confirm').value, pauseMs: parseInt($('in-pause').value, 10) || 2000,
+  });
+  help.reset();
+  heardLog = [];
+  windowUntil = 0;
+  commandArmedUntil = 0;
   speaker.configure(m);
   phase = 'exam';
   paused = false;
@@ -239,7 +275,7 @@ async function startExam(resumed = null) {
     local: recLocal,
     onResult: handleResult,
     onFailure: micFailure,
-    onError: (e, n) => log(`Mic error: ${e} (${n})`),
+    onError: micError,
   });
   timer = createTimer({
     seconds: exam.remainingSec,
@@ -255,6 +291,8 @@ async function startExam(resumed = null) {
   await say(resumed
     ? P.welcomeBack(exam.name, exam.q + 1, Math.ceil(exam.remainingSec / 60))
     : P.welcome(exam.name, paper.short || paper.subject, paper.questions.length, exam.minutes));
+  // The student should not need a first command: read the current question straight away.
+  if (phase === 'exam' && !paused) await readQuestion();
 }
 
 function save() { if (exam && !exam.submitted && phase === 'exam') saveExam(exam); }
@@ -264,23 +302,129 @@ function handleResult(r) {
   if (phase !== 'exam' || paused) return;
   micReady = true;
   const text = r.transcript || '';
-  if (speaker.recentlySpoke()) {
-    if (speaker.isEcho(text)) { if (r.isFinal && text) log(`Ignored echo: "${text}"`); return; }
-    if (speaker.isSpeaking() && (r.isFinal || text.split(/\s+/).length >= 2)) { speaker.stop(); log('Barge-in: stopped speaking'); }
+  const alts = r.alternatives || [];
+  if (speaker.isSpeaking()) {
+    // Without headphones the mic hears Kalam's own voice. While Kalam is talking, only "Kalam …" or a yes/no
+    // (when Kalam is asking) may interrupt; anything else is dropped so Kalam never writes or obeys its own speech.
+    const wake = hasWakeWord(text, alts) || Date.now() < commandArmedUntil;
+    const answering = dict.isAsking && [text, ...alts.map((a) => a && a.transcript)].some((c) => c && parseYesNo(c));
+    if (!wake && !answering) {
+      if (r.isFinal && text) { log(`Ignored while Kalam was speaking: "${text}"`); showHeard(text, 'ignored (Kalam was speaking; say "Kalam" first to interrupt)'); }
+      return;
+    }
+    help.cancel();
+    speaker.stop();
+    log('Barge-in: stopped speaking');
+  } else if (speaker.recentlySpoke() && speaker.isEcho(text)) {
+    if (r.isFinal && text) { log(`Ignored echo: "${text}"`); showHeard(text, 'ignored (sounded like Kalam\'s own voice)'); }
+    return;
   }
+  if (text.trim()) help.cancel(); // any student speech ends a help that is still being read out
   if (!r.isFinal) { interim = text; dict.onInterim(); $('interim').textContent = interim; return; }
   interim = '';
   $('interim').textContent = '';
   if ($('alert-banner').dataset.kind === 'mic') { banner(''); $('alert-banner').dataset.kind = ''; }
   lastSpeechAt = Date.now();
   askedStillWriting = false;
-  dict.onFinal(text, r.confidence || 0);
+  const forced = Date.now() < commandArmedUntil;
+  if (forced) { commandArmedUntil = 0; renderStatus(); }
+  dict.onFinal(text, r.confidence || 0, r.alternatives || [], { forceCommand: forced });
+}
+
+// ---------------- what was heard (dev panel + mishearing log) ----------------
+function recordHeard(e) {
+  heardLog.unshift({ time: new Date().toISOString(), transcript: e.text, alternatives: e.alts || [], confidence: e.confidence ?? null, decision: e.decision });
+  heardLog = heardLog.slice(0, 200);
+  showHeard(e.text, friendlyDecision(e.decision));
+  if (DEV) renderHeard();
+}
+function friendlyDecision(d = '') {
+  if (d.startsWith('command:')) return `command: ${d.slice(8).split(' ')[0].toLowerCase().replace(/_/g, ' ')}`;
+  if (d === 'no-match') return 'heard "Kalam" but no command matched';
+  if (d === 'noise') return 'too unclear, not written';
+  if (d.startsWith('wake word only')) return 'listening for your command…';
+  if (d.startsWith('dictation')) return 'written as answer';
+  return d;
+}
+/** Always-visible line under the answer: what Chrome heard and what Kalam did with it. */
+function showHeard(text, what) {
+  const el = $('heard');
+  if (!el) return;
+  el.hidden = false;
+  el.innerHTML = `<span class="heard-label">Heard</span> “${esc(text)}” <span class="heard-what">→ ${esc(what)}</span>`;
+}
+function renderHeard() {
+  const body = $('dev-heard');
+  if (!body) return;
+  body.innerHTML = heardLog.slice(0, 12).map((h) => `<tr class="${h.decision === 'no-match' ? 'nomatch' : ''}"><td>${esc(h.transcript)}</td>`
+    + `<td>${esc((h.alternatives || []).slice(1).join(' | '))}</td><td>${esc(h.decision)}</td></tr>`).join('');
+}
+/** Wake-word utterances that matched no command: send these to improve data/aliases.json. */
+function downloadMishearings() {
+  const items = heardLog.filter((h) => h.decision === 'no-match').reverse();
+  const blob = new Blob([JSON.stringify({ about: 'Utterances that began with the wake word but matched no command.', items }, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'kalam-mishearing-log.json';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+// ---------------- Space = "the next thing I say is a command" ----------------
+const typing = (t) => t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT');
+document.addEventListener('keydown', (e) => {
+  if (e.code !== 'Space' || phase !== 'exam' || typing(e.target)) return;
+  e.preventDefault();
+  if (e.repeat || spaceHeld) return;
+  spaceHeld = true;
+  sounds.beep();
+  help.cancel();
+  if (speaker.isSpeaking()) speaker.stop();
+  commandArmedUntil = Date.now() + 8000;
+  log('Space held: speak a command');
+  renderStatus();
+});
+document.addEventListener('keyup', (e) => {
+  if (e.code !== 'Space' || !spaceHeld) return;
+  e.preventDefault();
+  spaceHeld = false;
+  commandArmedUntil = Math.min(commandArmedUntil, Date.now() + 4000); // the recogniser finishes a moment after the student stops
+  setTimeout(renderStatus, 4100);
+});
+
+// ---------------- follow-up window ----------------
+function openWindow() {
+  windowUntil = Date.now() + WINDOW_MS;
+  clearTimeout(windowTimer);
+  windowTimer = setTimeout(renderStatus, WINDOW_MS + 50);
+  renderStatus();
+}
+function closeWindow() {
+  if (!windowUntil) return;
+  windowUntil = 0;
+  renderStatus();
+}
+
+const MIC_HELP = {
+  'not-allowed': 'The microphone is blocked. Click the microphone icon in Chrome\'s address bar, choose "Allow", then reload the page.',
+  'service-not-allowed': 'Chrome\'s speech service is blocked. Check chrome://settings/content/microphone and allow this site.',
+  'audio-capture': 'No microphone was found. Plug in a microphone or headset and check Windows sound settings.',
+  network: 'Chrome cannot reach its online speech service. Check the internet connection.',
+  'language-not-supported': 'Chrome does not support speech recognition for this language here. Try English medium.',
+};
+/** Show the first mic/recognition error at once, in plain words (the 2-failure rule below still speaks to the student). */
+function micError(err, n) {
+  log(`Mic error: ${err} (${n})`);
+  if (n === 1 && MIC_HELP[err]) {
+    banner(MIC_HELP[err]);
+    $('alert-banner').dataset.kind = 'mic';
+  }
 }
 
 function micFailure(err) {
   exam.incidents.push({ time: new Date().toISOString(), type: `microphone failure: ${err}` });
   log(`Mic failure: ${err}`);
-  banner(`Microphone / recognition failure (${err}). Check the mic and network. Text is autosaved.`);
+  banner(`${MIC_HELP[err] || `Microphone / recognition failure (${err}). Check the mic and network.`} Text is autosaved.`);
   $('alert-banner').dataset.kind = 'mic';
   say(P.micFail());
   save();
@@ -358,11 +502,21 @@ async function finishExam(reason) {
   exam.submitted = true;
   clearExam();
   finishedExam = exam;
+  const sum = summarize(exam);
   await say(P.submitted());
+  await say(P.verifySummary(sum.confirmedByStudent, sum.review.length));
   phase = 'done';
   exitFs();
   banner('');
   $('done-text').textContent = `Answer script for ${exam.name}: ${pdfFileName(exam)}. Verification history: ${historyFileName(exam)}.`;
+  $('done-summary').textContent = summaryText(sum);
+  $('done-stats').innerHTML = [
+    [sum.confirmedByStudent, 'confirmed by voice', 'good'],
+    [sum.lines, `answer line${sum.lines === 1 ? '' : 's'} written`, ''],
+    [sum.review.length, 'need review', sum.review.length ? 'warn' : 'good'],
+  ].map(([n, label, cls]) => `<div class="stat ${cls}"><b>${n}</b><span>${label}</span></div>`).join('');
+  $('done-review-box').hidden = !sum.review.length;
+  $('done-review').innerHTML = sum.review.map((r) => `<li>Q${r.q}, line ${r.line}: ${esc(r.reason)}</li>`).join('');
   show('screen-done');
 }
 
@@ -391,13 +545,15 @@ async function readLines(q, idxs, numbered) {
 }
 const allIdx = (q) => exam.answers[q].lines.map((_, i) => i);
 
+/** Read every answer aloud. Resolves true if it reached the end, false if the student interrupted. */
 async function readAll() {
   for (let q = 0; q < paper.questions.length; q++) {
     const r = await say(P.questionHeader(q + 1));
-    if (r.cancelled) return;
-    if (!exam.answers[q].lines.length) { if ((await say(P.answerEmpty(q + 1))).cancelled) return; continue; }
-    if (!(await readLines(q, allIdx(q), true))) return;
+    if (r.cancelled) return false;
+    if (!exam.answers[q].lines.length) { if ((await say(P.answerEmpty(q + 1))).cancelled) return false; continue; }
+    if (!(await readLines(q, allIdx(q), true))) return false;
   }
+  return true;
 }
 
 function stopReading() {
@@ -444,9 +600,46 @@ async function replace(x, y) {
   return say(P.raw(f.line.text));
 }
 
+/** Delete every line of the current answer after a yes: ONE undo step. */
+async function deleteAnswer() {
+  const q = exam.q;
+  const k = exam.answers[q].lines.length;
+  if (!k) return say(P.noLine());
+  const r = await dict.ask(P.deleteAnswerConfirm(q + 1, k), 'destructive');
+  if (r.answer !== 'yes') return r.answer === 'cancel' ? null : say(P.cancelled());
+  exam.q = q;
+  const removed = deleteAnswerLines(exam, q);
+  if (!removed.length) return say(P.noLine());
+  addHistory(exam, { question: q + 1, line: 0, heard: removed.map((l) => l.text).join(' / '), suggestion: '', outcome: 'deleted_answer', count: removed.length });
+  changed();
+  return say(P.deletedAnswer());
+}
+
+/** "Delete last N lines" after a yes: ONE undo step. */
+async function deleteLines(n) {
+  const q = exam.q;
+  const k = exam.answers[q].lines.length;
+  if (!k) return say(P.noLine());
+  if (n > k) return say(P.notEnoughLines(k));
+  const r = await dict.ask(P.deleteLinesConfirm(q + 1, n), 'destructive');
+  if (r.answer !== 'yes') return r.answer === 'cancel' ? null : say(P.cancelled());
+  exam.q = q;
+  const removed = deleteLastLines(exam, n, q);
+  if (!removed) return say(P.notEnoughLines(exam.answers[q].lines.length));
+  addHistory(exam, { question: q + 1, line: k - n + 1, heard: removed.map((l) => l.text).join(' / '), suggestion: '', outcome: 'deleted_lines', count: removed.length });
+  changed();
+  return say(P.deletedLines(n));
+}
+
 async function submit() {
   const empty = unanswered(exam);
   const total = paper.questions.length;
+  // Offer to read the whole script first, so the student can review and fix it before it is final.
+  if (empty.length < total) {
+    const rv = await dict.ask(P.submitReview(), 'destructive');
+    if (rv.answer === 'cancel') return; // a command (e.g. delete, replace) interrupted: nothing is submitted
+    if (rv.answer === 'yes' && !(await readAll())) return; // interrupted while reading: student can fix, then submit again
+  }
   const r = await dict.ask(P.submitSummary(total - empty.length, total, empty), 'destructive');
   if (r.answer === 'yes') return finishExam('submit');
   if (r.answer !== 'cancel') return say(P.continueExam());
@@ -466,10 +659,19 @@ function spellCommand() {
 }
 
 async function runCommand(cmd, raw) {
+  try {
+    await execute(cmd, raw);
+  } finally {
+    if (phase === 'exam' && cmd.intent !== 'UNKNOWN' && !dict.isAsking && !dict.isSpelling) openWindow();
+  }
+}
+
+async function execute(cmd, raw) {
   if (phase !== 'exam') return;
   exam.commandsUsed++;
   log(`Command: ${cmd.intent}${cmd.n ? ` ${cmd.n}` : ''}${cmd.x ? ` "${cmd.x}" → "${cmd.y}"` : ''}`);
   if (cmd.intent !== 'UNKNOWN') sounds.beep();
+  help.cancel();
   if (cmd.intent === 'STOP') return stopReading();
   lastRead = null;
   if (speaker.isSpeaking()) speaker.stop();
@@ -479,8 +681,14 @@ async function runCommand(cmd, raw) {
     case 'REPEAT': return readQuestion();
     case 'SLOWER': speaker.setRate(0.7); return say(P.rateSlow());
     case 'FASTER': speaker.setRate(1.0); return say(P.rateFast());
-    case 'READ_LINE': return currentLine(exam) ? readLines(exam.q, [a.cursor], false) : say(P.noLine());
-    case 'DELETE_LINE': return deleteLine();
+    case 'READ_LINE':
+      if (cmd.last && a.lines.length) { a.cursor = a.lines.length - 1; renderExam(); }
+      return currentLine(exam) ? readLines(exam.q, [a.cursor], false) : say(P.noLine());
+    case 'DELETE_LINE':
+      if (cmd.last && a.lines.length) { a.cursor = a.lines.length - 1; renderExam(); }
+      return deleteLine();
+    case 'DELETE_ANSWER': return deleteAnswer();
+    case 'DELETE_LINES': return deleteLines(cmd.n);
     case 'REPLACE': return replace(cmd.x, cmd.y);
     case 'NEW_POINT': pushUndo(exam, 'new point'); a.nextPoint = true; changed(); return say(P.newPoint());
     case 'UNDO': {
@@ -498,7 +706,7 @@ async function runCommand(cmd, raw) {
     case 'READ_ALL': return readAll();
     case 'SPELL': return spellCommand();
     case 'SPELL_END': return say(P.notSpelling());
-    case 'HELP': return say(P.help());
+    case 'HELP': return help.speak(cmd.topic);
     case 'SUBMIT': return submit();
     default: return unknown(raw);
   }
@@ -511,9 +719,11 @@ function renderStatus() {
   let s = 'Listening';
   if (phase === 'finishing') s = 'Saving…';
   else if (paused) s = 'Paused';
+  else if (Date.now() < commandArmedUntil) s = 'Command';
   else if (dict.isAsking) s = 'Waiting for yes-no';
   else if (dict.isSpelling) s = 'Spelling';
   else if (speaker.isSpeaking()) s = 'Speaking';
+  else if (Date.now() < windowUntil) s = 'Command window';
   el.textContent = s;
   el.dataset.state = s.split(' ')[0].toLowerCase();
 }
@@ -540,17 +750,17 @@ function renderExam() {
   const a = answer(exam);
   const q = paper.questions[exam.q];
   $('t-name').textContent = exam.name;
-  $('t-q').textContent = `Q${exam.q + 1} / ${paper.questions.length}`;
+  $('t-q').textContent = `Question ${exam.q + 1} of ${paper.questions.length}`;
   $('tabs').innerHTML = paper.questions.map((_, i) => {
     const done = exam.answers[i].lines.length > 0;
-    return `<span class="tab${i === exam.q ? ' active' : ''}${done ? ' done' : ''}">${done ? '✓' : '○'} Q${i + 1}</span>`;
+    return `<span class="tab${i === exam.q ? ' active' : ''}${done ? ' done' : ''}">${done ? '✓ ' : ''}Q${i + 1}</span>`;
   }).join('');
   $('q-label').textContent = `Question ${exam.q + 1}`;
   $('q-text').textContent = exam.medium === 'ta' ? q.ta : q.en;
   const pts = pointNumbers(a.lines);
   $('lines').innerHTML = a.lines.map((l, i) => `<li class="${i === a.cursor ? 'current' : ''}${l.lowConf ? ' lowconf' : ''}">`
     + `${pts[i] ? `<span class="ptno">Point ${pts[i]}</span> ` : ''}${lineHtml(l)}</li>`).join('')
-    || '<li class="empty">No answer yet.</li>';
+    || '<li class="empty">Waiting for the student to speak. The answer will appear here.</li>';
   $('buffer').textContent = dict.bufferText ? `${dict.bufferText} …` : (a.nextPoint ? '(next line starts a new point)' : '');
   const sp = $('spelling');
   sp.hidden = !dict.isSpelling;
@@ -568,9 +778,14 @@ function setupDev() {
   $('dev-text').addEventListener('keydown', (e) => {
     if (e.key !== 'Enter') return;
     const isFinal = document.querySelector('input[name=dev-final]:checked').value === 'final';
-    handleResult({ transcript: $('dev-text').value.trim(), confidence: Number(conf.value), isFinal });
+    // "best guess | second guess | third guess" simulates the recogniser's alternatives
+    const guesses = $('dev-text').value.split('|').map((x) => x.trim()).filter(Boolean);
+    handleResult({ transcript: guesses[0] || '', confidence: Number(conf.value), isFinal, alternatives: guesses.map((transcript) => ({ transcript, confidence: Number(conf.value) })) });
     if (isFinal) $('dev-text').value = '';
   });
+  $('dev-download').onclick = downloadMishearings;
+  // typed demo mode has no microphone, so there is nothing to wait for
+  window.kalamDev = { get exam() { return exam; }, get heardLog() { return heardLog; } };
 }
 
 boot().catch((e) => { console.error(e); banner(`Kalam failed to start: ${e.message}`); });

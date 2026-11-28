@@ -28,13 +28,26 @@ const TAMIL = /[஀-௿]/;
 
 export const FLAG_THRESHOLD = 0.72;
 
-// Ordinary words that are close to glossary terms but should never be flagged.
+// Real words (ordinary or scientific) that are close to a glossary term but must never be flagged.
+// The big list is data/common-words.json; this set adds science vocabulary a student may genuinely say.
 const COMMON = new Set(['value', 'values', 'vote', 'votes', 'bolt', 'bolts', 'resist', 'volume', 'violet', 'valid',
-  'sunlit', 'stoma', 'start', 'starts', 'search', 'carbon', 'starch', 'occurs', 'current', 'conduct', 'circle']);
+  'sunlit', 'stoma', 'start', 'starts', 'search', 'carbon', 'starch', 'occurs', 'current', 'conduct', 'circle',
+  'ventricular', 'platelet', 'capillary', 'refractive', 'chromosomal', 'isotope', 'isotopic', 'photosynthetic', 'epidermal',
+  'cerebellar', 'cerebral', 'electrolytic', 'electrolyte', 'electrolytes', 'catalyze', 'catalyse', 'catalysis', 'pollinate',
+  'pollinated', 'pollinator', 'pollinators', 'saturate', 'ethane', 'ethene', 'ethyne', 'myosin', 'cytokine', 'cytokines',
+  'oxygenation', 'insulate', 'regenerate', 'regenerated', 'regenerating', 'regenerates', 'valence', 'neutron', 'neutrons',
+  'electrode', 'electrodes', 'proton', 'protons', 'hormonal', 'hereditary', 'arteries', 'conduction', 'accelerate', 'accelerates',
+  'accelerated', 'accelerating', 'accelerator', 'oxidative', 'methanol', 'precipitation', 'ventral', 'neuro']);
 
-/** Flatten glossary.json into searchable forms. */
-export function buildIndex(glossary) {
+/**
+ * Flatten glossary.json into searchable forms.
+ * `commonWords` (data/common-words.json) lists ordinary English words. They are never flagged as a
+ * near-miss of a science term ("reaction" is not "refraction"), unless a glossary entry lists that exact
+ * spelling as a known misrecognition.
+ */
+export function buildIndex(glossary, commonWords = []) {
   const forms = [];
+  forms.common = new Set(commonWords);
   for (const e of glossary) {
     const add = (f, canonical, kind) => forms.push({ form: normWord(f), display: f, canonical, kind, words: normWord(f).split(/\s+/).length });
     add(e.en, e.en, 'term');
@@ -53,12 +66,19 @@ function isExactTerm(norm, f) {
   return false;
 }
 
-function bestMatch(norm, forms) {
+// A genuine mishearing keeps the first sound ("chlorofill", "ventrical"); a different first letter
+// ("preparation" vs "respiration") is almost always a different word. Known misrecognitions in the
+// glossary's `spoken` lists are matched exactly and are exempt from this rule.
+const sameStart = (a, b) => a[0] === b[0];
+
+function bestMatch(norm, forms, minScore = FLAG_THRESHOLD) {
   if (forms.some((f) => isExactTerm(norm, f))) return null;
   let best = null;
   for (const f of forms) {
-    const s = f.kind === 'spoken' && norm === f.form ? 0.99 : similarity(norm, f.form);
-    if (s >= FLAG_THRESHOLD && s < 1 && (!best || s > best.score)) best = { suggestion: f.canonical, score: s };
+    const knownSpoken = f.kind === 'spoken' && norm === f.form;
+    if (!knownSpoken && !sameStart(norm, f.form)) continue;
+    const s = knownSpoken ? 0.99 : similarity(norm, f.form);
+    if (s >= minScore && s < 1 && (!best || s > best.score)) best = { suggestion: f.canonical, score: s };
   }
   return best;
 }
@@ -79,13 +99,15 @@ export function findFlags(text, index) {
       if (i + size > norms.length || norms.slice(i, i + size).some((w) => !w)) continue;
       const phrase = norms.slice(i, i + size).join(' ');
       if (multi[size].some((f) => isExactTerm(phrase, f))) { i += size - 1; continue outer; }
-      const m = bestMatch(phrase, multi[size]);
-      if (m && m.score >= 0.8) { flags.push({ word: cores.slice(i, i + size).join(' '), ...m }); i += size - 1; continue outer; }
+      const m = bestMatch(phrase, multi[size], 0.8);
+      if (m) { flags.push({ word: cores.slice(i, i + size).join(' '), ...m }); i += size - 1; continue outer; }
     }
     const n = norms[i];
     if (n.length < 4 || COMMON.has(n)) continue;
     const m = bestMatch(n, single);
-    if (m) flags.push({ word: cores[i], ...m });
+    if (!m) continue;
+    if (index.common && index.common.has(n) && m.score < 0.99) continue; // an ordinary word, not a mishearing
+    flags.push({ word: cores[i], ...m });
   }
   return flags;
 }

@@ -3,11 +3,43 @@ import { readFileSync } from 'node:fs';
 import { levenshtein, similarity, buildIndex, findFlags, findSpan, findWord } from '../app/js/glossary.js';
 
 const glossary = JSON.parse(readFileSync(new URL('../app/data/glossary.json', import.meta.url), 'utf8'));
-const index = buildIndex(glossary);
+const common = JSON.parse(readFileSync(new URL('../app/data/common-words.json', import.meta.url), 'utf8'));
+const index = buildIndex(glossary, common);
 const words = (text) => findFlags(text, index).map((f) => `${f.word}->${f.suggestion}`);
 
 export const tests = [
-  ['glossary has at least 50 terms', () => assert.ok(glossary.length >= 50)],
+  ['glossary has at least 130 terms', () => assert.ok(glossary.length >= 130)],
+  ['every glossary entry has an English term and no duplicates', () => {
+    const seen = new Set();
+    for (const e of glossary) {
+      assert.ok(e.en && typeof e.en === 'string', 'missing en');
+      assert.ok(!seen.has(e.en.toLowerCase()), `duplicate ${e.en}`);
+      seen.add(e.en.toLowerCase());
+    }
+  }],
+  ['ordinary words are not mistaken for science terms', () => {
+    assert.deepEqual(words('preparation of the application and the reaction in my sister generation'), []);
+    assert.deepEqual(words('the election was a collection of transition and translation'), []);
+  }],
+  ['natural exam sentences produce no flags', () => {
+    for (const s of [
+      'Photosynthesis is the process by which green plants prepare their food using sunlight',
+      'The heart has four chambers, two atria and two ventricles, and blood flows through the aorta',
+      'Ohm\'s law states that the current through a conductor is directly proportional to the potential difference',
+      'Acids react with bases to give salt and water in a neutralisation reaction',
+      'The neuron carries impulses and the hormone insulin controls the blood sugar',
+    ]) assert.deepEqual(words(s), [], s);
+  }],
+  ['new Biology / Chemistry / Physics terms catch real mishearings', () => {
+    assert.deepEqual(words('the newron carries a signal'), ['newron->neuron']);
+    assert.deepEqual(words('the hormon is released'), ['hormon->hormone']);
+    assert.deepEqual(words('the refracsion of light'), ['refracsion->refraction']);
+    assert.deepEqual(words('zylem carries water'), ['zylem->xylem']);
+    assert.deepEqual(words('this is a covalant bond'), ['covalant bond->covalent bond']);
+  }],
+  ['legitimate science words are never flagged', () => {
+    assert.deepEqual(words('an isotope has a neutron and arteries carry blood to the electrode'), []);
+  }],
   ['levenshtein', () => {
     assert.equal(levenshtein('kitten', 'sitting'), 3);
     assert.equal(levenshtein('', 'abc'), 3);

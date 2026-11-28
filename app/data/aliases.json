@@ -1,0 +1,61 @@
+{
+  "_about": "Words Chrome often hears instead of what a student said. Applied ONLY to the command part after the wake word (never to dictation). Edit freely; run `node tests/run.js` after.",
+
+  "_tamil_script_note": "In Tamil medium Chrome listens in Tamil (ta-IN) and writes English words in Tamil script: 'read question one' arrives as 'ரீட் கொஸ்டின் ஒன்'. The Tamil-script entries below map those back.",
+
+  "commands": {
+    "UNDO": ["and", "end", "andu", "undu", "undue", "undoo", "அண்டு", "அன்டு", "அன்டோ", "அண்டூ", "அன்டூ", "அண்டோ", "அன்டு பண்ணுங்க", "அண்டு பண்ணுங்க", "எண்டு"],
+    "STOP": ["stop", "stap", "nil", "nillu", "nilu", "நில்", "நில்லுங்க", "நிறுத்து", "ஸ்டாப்", "ஸ்டாப் பண்ணுங்க", "நிறுத்துங்க"],
+    "HELP": ["help", "udhavi", "uthavi", "உதவி", "ஹெல்ப்", "ஹெல்ப் பண்ணுங்க"],
+    "NEXT_Q": ["next", "necks", "nest", "nex", "adutha", "அடுத்து", "நெக்ஸ்ட்", "நெக்ஸ்ட் கொஸ்டின்", "நெக்ஸ்ட் க்வெஸ்டின்", "அடுத்த கேள்வி"],
+    "PREV_Q": ["previous", "previews", "back", "munnadi", "முன்னாடி", "ப்ரீவியஸ்", "பிரீவியஸ்", "ப்ரிவியஸ்", "பேக்"],
+    "REPEAT": ["repeat", "repeats", "again", "thirumba", "marubadiyum", "மறுபடியும்", "ரிப்பீட்", "ரிபீட்", "ரிப்பீட் பண்ணுங்க", "அகைன்", "அகெய்ன்"],
+    "SUBMIT": ["submit", "summit", "sabmit", "சப்மிட்", "சப்மிட் பண்ணுங்க", "சமிட்", "சம்மிட்"],
+    "SPELL": ["spell", "spel", "spale", "ஸ்பெல்", "ஸ்பெல் பண்ணுங்க", "ஸ்பெல்லிங்"],
+    "SPELL_END": ["done", "dun", "don", "finished", "முடிஞ்சுது", "டன்", "டன்ன்", "ஃபினிஷ்", "பினிஷ்"],
+    "TIME_LEFT": ["time", "timeleft", "டைம்", "டைம் லெஃப்ட்", "எவ்வளவு டைம்"],
+    "NEW_POINT": ["newpoint", "pudhupoint", "நியூ பாயிண்ட்", "நியு பாயிண்ட்", "புது பாயிண்ட்", "நியூ லைன்"]
+  },
+
+  "commands_not_while_waiting": {
+    "UNDO": ["adhu vendam", "adhu venam", "athu vendam", "adha vendam", "அது வேண்டாம்", "அது வேணாம்"]
+  },
+
+  "words": {
+    "read": ["red", "reed", "rid", "raid", "reid", "reading", "ரீட்", "ரீடு", "ரீட்டு", "ரெட்", "ரீடிங்", "ரீட் பண்ணுங்க"],
+    "question": ["questions", "kuestion", "quest", "questin", "kwestion", "kelvi", "கேள்விய", "கொஸ்டின்", "கொஸ்டீன்", "கொஸ்ட்டின்", "க்வெஸ்டின்", "க்வெஸ்ட்டின்", "குவெஸ்டின்", "குவஸ்டின்", "குவெஸ்டியன்", "கொஸ்டினை", "க்வெஸ்டியன்"],
+    "next": ["necks", "nexts", "nex", "nest", "nekst", "text", "நெக்ஸ்ட்", "நெக்ஸ்டு"],
+    "previous": ["previews", "privious", "previus", "preevious", "previou", "ப்ரீவியஸ்", "பிரீவியஸ்", "ப்ரிவியஸ்"],
+    "delete": ["dilete", "deleat", "delite", "delet", "deleted", "deleting", "dilute", "டிலீட்", "டெலிட்", "டெலீட்", "டிலிட்", "டெலிட்டு", "டிலீட்டு", "ரிமூவ்"],
+    "line": ["lines", "lime", "lyne", "line-a", "லைன்", "லைனை", "லைன", "லைனு", "லைன்ஸ்", "சென்டன்ஸ்"],
+    "answer": ["answers", "anser", "ansar", "answr", "ஆன்சர்", "ஆன்ஸர்", "ஆன்சரை", "ஆன்சர்ஸ்", "ஆன்ஸர்ஸ்"],
+    "last": ["lust", "lost", "laast", "lastu", "லாஸ்ட்", "லாஸ்டு", "லாஸ்ட்டு"],
+    "undo": ["undue", "andu", "undoo"],
+    "all": ["al", "awl", "ஆல்"],
+    "my": ["மை"],
+    "this": ["திஸ்"],
+    "that": ["தட்", "தாட்"],
+    "new": ["நியூ", "நியு"],
+    "point": ["பாய்ண்ட்", "பாயிண்ட்", "பாயின்ட்"],
+    "replace": ["ரிப்ளேஸ்", "ரீப்ளேஸ்", "ரிப்லேஸ்"],
+    "with": ["வித்", "வித்து"],
+    "time": ["டைம்"],
+    "left": ["லெஃப்ட்", "லெப்ட்"],
+    "slow": ["ஸ்லோ", "ஸ்லோவா", "ஸ்லோவர்"],
+    "fast": ["ஃபாஸ்ட்", "பாஸ்ட்", "ஃபாஸ்டர்", "பாஸ்டர்"],
+    "spell": ["spel", "spale"],
+    "submit": ["summit", "sabmit"],
+    "help": ["held", "helps"]
+  },
+
+  "numbers": {
+    "1": ["on", "wan", "won", "வன்", "ஒன்", "ஃபர்ஸ்ட்", "பர்ஸ்ட்"],
+    "2": ["to", "too", "tu", "do", "டூ", "டு", "து", "செகண்ட்", "செகன்ட்"],
+    "3": ["tree", "thri", "த்ரீ", "திரீ", "தேர்ட்", "தர்ட்"],
+    "4": ["for", "fore", "ஃபோர்", "போர்"],
+    "5": ["fife", "ஃபைவ்", "பைவ்"]
+  },
+
+  "yes": ["aamam", "amam", "ama", "aamaa", "aamaanga", "ஆமாங்க", "haan", "yup", "yuh", "fine", "sure", "sariyaa", "sariyaana", "சரியா", "சரியான", "correct", "right", "எஸ்", "யெஸ்", "யெஸ்ஸ்", "ஓகே", "ஓக்கே", "கரெக்ட்", "ரைட்"],
+  "no": ["illanga", "illeinga", "இல்லீங்க", "இல்லைங்க", "nah", "naa", "nahi", "noo", "know", "thappu", "thappa", "தப்பு", "wrong", "vendaam", "venaam", "வேணாம்", "நோ", "நோப்", "ராங்"]
+}

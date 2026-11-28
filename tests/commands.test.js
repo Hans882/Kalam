@@ -146,4 +146,33 @@ export const tests = [
     assert.equal(numRoman(30), 'muppadhu');
     assert.equal(numRoman(25), 'irubathi anju');
   }],
+  // ---- phrases from the product description ----
+  ['"Moonaavadhu kelvi padinga" reads question 3', () => {
+    for (const p of ['moonaavadhu kelvi padinga', 'moonavadhu kelvi padinga', 'mundravathu kelvi padinga', 'moonu kelvi padinga', 'மூன்றாவது கேள்வி படிங்க', 'மூணாவது கேள்வி படிங்க']) {
+      assert.deepEqual(parseCommand(p), { intent: 'READ_QUESTION', n: 3 }, p);
+    }
+  }],
+  ['other romanised ordinals map to the right question', () => {
+    assert.equal(parseCommand('mudhal kelvi padinga').n, 1);
+    assert.equal(parseCommand('rendavadhu kelvi padinga').n, 2);
+    assert.equal(parseCommand('naalavadhu kelvi padinga').n, 4);
+    assert.equal(parseCommand('anjavadhu kelvi padinga').n, 5);
+  }],
+  ['"munthaya kelvi" (previous) is not mistaken for question 3', () => {
+    assert.equal(parseCommand('munthaya kelvi').intent, 'PREV_Q');
+  }],
+  ['"Kadaisi line thirumba padinga" reads the LAST line', () => {
+    assert.deepEqual(parseCommand('kadaisi line thirumba padinga'), { intent: 'READ_LINE', last: true });
+    assert.deepEqual(parseCommand('கடைசி வரி திரும்ப படிங்க'), { intent: 'READ_LINE', last: true });
+  }],
+  ['"Andha point-a delete pannunga" deletes that point', () => {
+    assert.deepEqual(parseCommand(stripWake('Kalam, Andha point-a delete pannunga').rest), { intent: 'DELETE_LINE' });
+  }],
+  ['"delete the last line" carries the last flag', () => {
+    assert.deepEqual(parseCommand('delete the last line'), { intent: 'DELETE_LINE', last: true });
+  }],
+  ['"ellam padinga" and "read everything" read all answers', () => {
+    assert.equal(parseCommand('ellam padinga').intent, 'READ_ALL');
+    assert.equal(parseCommand('read everything').intent, 'READ_ALL');
+  }],
 ];

@@ -2,7 +2,15 @@
 
 **The problem.** In Tamil Nadu, visually impaired Class 10 and 12 students write board exams by dictating to a human scribe. The scribe may mishear Tamil-accented or code-mixed speech ("Photosynthesis-ல chlorophyll light-ஐ absorb பண்ணும்"), may unconsciously "improve" the answer, and the student has no independent way to check what was written.
 
-**The solution.** With Kalam the student hears each question, dictates the answer, fixes mistakes and reviews everything **by voice alone**. Kalam **never generates, completes, corrects, rephrases or fixes the grammar of an answer**. It writes exactly what she says. If a science term sounds slightly off, Kalam asks before changing anything, and the student can spell the word letter by letter. Every confirmation, spelling, deletion and replacement goes into a verification history next to the PDF answer script.
+**The solution.** With Kalam the student hears each question, dictates the answer, fixes mistakes and reviews everything **by voice alone**. Kalam *reads uncertain sentences back* and waits for a spoken yes or no, so a student who cannot see the screen still knows what was written. Kalam **never generates, completes, corrects, rephrases or fixes the grammar of an answer**. It writes exactly what she says. If a science term sounds slightly off, Kalam asks before changing anything, and the student can spell the word letter by letter. Every confirmation, spelling, deletion and replacement goes into a verification history next to the PDF answer script.
+
+**Where it fits.** Kalam is an assistive practice and supervised-examination tool. It does not replace the scribe that exam rules allow for eligible students; it lets the student dictate, hear, confirm and correct their own answer, and gives the invigilator a verification report. Use in an official examination needs approval from the examination authority.
+
+| | Scribe only | With Kalam |
+|---|---|---|
+| Flow | Student speaks, scribe writes, student relies on the scribe | Student speaks, Kalam writes, **student hears it back, confirms or corrects**, exports |
+| Check | Depends on the scribe reading back | Every uncertain sentence and technical word is confirmed by the student's own voice |
+| Record | Handwritten script | PDF script plus a verification report (what was confirmed, spelled, replaced, left unconfirmed) |
 
 ## Run
 
@@ -16,50 +24,83 @@ Then open **http://localhost:8080** in **desktop Google Chrome** and allow the m
 - **Try it without a mic:** http://localhost:8080/?dev=1 opens a panel where typed text goes through the same pipeline as real speech (final or interim, with a confidence value).
 - **Short demo:** http://localhost:8080/?minutes=5 (you can combine them: `?dev=1&minutes=5`).
 - Without Docker, any static server works, for example `npx serve app` or `python -m http.server -d app 8080`.
+- Open it on `localhost` (or HTTPS). Browsers only allow the microphone on a secure origin, so `http://<some-ip>:8080` will not get microphone access.
+- **No microphone, or not Chrome?** Open `/?dev=1` to type what the student would say. Every typed line goes through the same pipeline as real speech.
 
 ## How it works
 
 1. The invigilator enters the student's name, picks **Tamil** or **English** medium, runs the mic and speaker check, and presses **Start exam**. Kalam goes fullscreen.
-2. **Anything that starts with "Kalam" is a command. Everything else is dictation.** After a 2-second pause, the dictated words become a new numbered line. A soft click means the line was saved.
-3. Words that are *near* matches to the Class 10 Science glossary (about 50 terms, in English and Tamil script) are highlighted yellow. Kalam asks *"Chlorophyll-ஆ?"*. **Yes** confirms the term, **no** starts spelling mode, and silence keeps the word as she said it. Lines the recogniser was unsure about (confidence below 0.75) are also shaded yellow.
-4. Sounds: a high beep means the command was understood. A double low beep means it was not.
+   Kalam greets the student and **reads the first question straight away**, so no command is needed to begin.
+2. **Anything with "Kalam" in it is a command. Everything else is dictation.** After a pause (2, 3 or 4 seconds, chosen at setup; default 2), the dictated words become a new line. A soft click means the line was saved. Saying **"Kalam, new point"** before a line makes it a numbered point in the PDF; other lines are plain paragraphs.
+3. **Voice read-back of uncertain speech.** If the speech recogniser's confidence for a sentence is below 0.75, Kalam reads it back in four words: *"{sentence}. Correct?"* (Tamil medium: *"{sentence}. Sari-aa?"*). **Yes** keeps it. **No** offers the recogniser's second-best guess (*"{second guess}?"*); if that is also wrong, the sentence is removed and the student says it again. If nobody answers, the words are kept and listed for the invigilator. The line is also shaded yellow for sighted invigilators. **Confirmations** at setup: **Fewer** (read back below 0.5), **Normal** (below 0.75, the default) or **Careful** (every sentence). If the browser reports no confidence value at all (0), Kalam cannot tell which sentences are uncertain and does not read back, so use Careful there.
+4. Words that are *near* matches to the Class 10 Science glossary (about 140 terms across Biology, Chemistry and Physics, in English and Tamil script) are highlighted yellow. Kalam asks just *"chlorophyll?"*. **Yes** confirms the term, **no** starts spelling mode, and silence keeps the word as she said it. The first time in an exam Kalam also says that "no" leads to spelling; after that it does not repeat it. Ordinary English words (a 27,000-word list in `data/common-words.json`) are never mistaken for science terms.
+5. Sounds: a high beep means the command was understood. A double low beep means it was not. Replies are short on purpose: a command gets the beep and one or two words ("Deleted.", "Undone.").
+6. At the end Kalam says how many items the student confirmed and how many still need the invigilator.
 
 ## Command cheat sheet
 
-Each command is matched by keywords in Tamil script, romanised Tamil or English. Every command starts with **Kalam / கலாம்**.
+Each command is matched by keywords in Tamil script, romanised Tamil or English. Say **Kalam / கலாம்** first. The parser ignores filler (*please, konjam, pannunga, the, can you…*), accepts any word order, and tries every alternative the recogniser offers. "Kalam" is also found in the **middle** of a sentence: what came before is saved as a line, what follows is the command. If nothing matches, the whole sentence stays dictation (a name like "Dr. A.P.J. Abdul Kalam" is never a command).
 
 | What | Tamil | English |
 |---|---|---|
-| Read a question | கலாம், முதல் / இரண்டாவது / மூன்றாவது கேள்வி படிங்க | Kalam, read question one / two / three |
-| Repeat question | கலாம், திரும்ப படிங்க | Kalam, repeat |
+| Read a question | கலாம், முதல் / இரண்டாவது / மூன்றாவது கேள்வி படிங்க · *Kalam, moonaavadhu kelvi padinga* | Kalam, read question one / two / three |
+| Repeat question | கலாம், திரும்ப படிங்க · மறுபடியும் | Kalam, repeat · again · once more |
 | Slower / faster | கலாம், மெல்ல படிங்க / வேகமா படிங்க | Kalam, slower / faster |
-| Read current line | கலாம், இந்த வரி படிங்க · கலாம், கடைசி line திரும்ப படிங்க | Kalam, read this line |
-| Delete current line | கலாம், இந்த வரியை delete பண்ணுங்க · கலாம், அந்த point-ஐ delete பண்ணுங்க | Kalam, delete this line |
+| Read current line | கலாம், இந்த வரி படிங்க | Kalam, read this line |
+| Read the **last** line | கலாம், கடைசி line திரும்ப படிங்க | Kalam, read the last line |
+| Delete a line | கலாம், இந்த வரியை delete பண்ணுங்க · கடைசி வரியை நீக்குங்க | Kalam, delete / remove this line · the last line |
+| **Delete the whole answer** | கலாம், இந்த பதில் முழுசா delete பண்ணுங்க · எல்லா வரியும் delete · பதிலை clear பண்ணுங்க | Kalam, delete whole answer · delete everything · clear answer |
+| **Delete the last N lines** (2–9) | கலாம், கடைசி மூன்று வரி delete பண்ணுங்க | Kalam, delete last three lines |
 | Replace a word | கலாம், X க்கு பதிலா Y போடுங்க | Kalam, replace X with Y |
 | New numbered point | கலாம், புது point | Kalam, new point |
-| Undo the last change | கலாம், undo | Kalam, undo |
-| Spell a word | கலாம், spell … then letters … கலாம், முடிஞ்சுது | Kalam, spell … "C H L O R O" … Kalam, done |
+| Undo the last change | கலாம், undo | Kalam, undo (a deleted answer or N lines comes back in **one** undo) |
+| Spell a word | கலாம், spell … letters … கலாம், முடிஞ்சுது | Kalam, spell … "C H L O R O" … Kalam, done |
 | Next / previous question | கலாம், அடுத்த கேள்வி / முந்தைய கேள்வி | Kalam, next / previous question |
 | Time left | கலாம், இன்னும் எவ்வளவு நேரம்? | Kalam, how much time is left? |
 | Unanswered questions | கலாம், எந்த கேள்வி பாக்கி? | Kalam, which questions are left? |
-| Read my answer | கலாம், என் பதில் படிங்க | Kalam, read my answer |
-| Read all answers | கலாம், எல்லா பதிலையும் படிங்க | Kalam, read all answers |
+| Read my answer / all answers | கலாம், என் பதில் படிங்க / எல்லா பதிலையும் படிங்க | Kalam, read my answer / read all answers |
 | Stop reading (makes that line current) | கலாம், நில்லுங்க | Kalam, stop |
-| Help | கலாம், உதவி | Kalam, help |
-| Submit | கலாம், submit பண்ணுங்க | Kalam, submit |
+| Help | கலாம், உதவி | Kalam, help (see below) |
+| Submit | கலாம், submit பண்ணுங்க | Kalam, submit. Kalam first offers to **read the whole answer script aloud**, then asks for confirmation. A command said while it reads (delete, replace…) stops the reading and cancels the submit. |
+
+**Deleting asks first.** *"Delete the whole answer to question 2, 4 lines?"* (or *"Delete the last 3 lines of question 2?"*). Yes deletes; the deletion is a single undo step and is recorded in the verification history as `deleted_answer` / `deleted_lines`.
+
+### Layered help
+
+"Kalam, help" never reads a long list. It says **at most four commands** with a short pause between them, then *"Say 'Kalam, help' again for more."* (Tamil medium: *"Innum commands venumna, 'Kalam, help' marubadiyum sollunga."*). Each help is under about 12 seconds, and any student speech stops it.
+
+| Say help again | Commands in the group |
+|---|---|
+| 1 | read question two, read my answer, undo, submit |
+| 2 (editing) | read this line, delete this line, delete whole answer, replace |
+| 3 (moving around) | next question, previous question, time left, which questions are left |
+| 4 (spelling and points) | spell, then the letters, done, new point |
+
+Ask for one topic directly: **"Kalam, help delete"** (or "delete help"), **"spelling help"**, **"time help"**. Help is context-aware: while Kalam waits for yes/no it only says *"Aam, illai, sollunga"*; in spelling mode it only explains spelling.
+
+### Faster ways to give a command
+
+- **Hold Space** (the invigilator, or a student who can press it): a beep, then say the command **without "Kalam"**. The pill shows *Command*.
+- **Follow-up window:** for 6 seconds after a command, a short (up to four words) read, move or undo command works without "Kalam" (pill: *Command window*). Delete and submit always need "Kalam". "Kalam" stays the default.
+
+### When Chrome mishears
+
+Chrome often hears "undo" as "and" or "question two" as "question to". `app/data/aliases.json` lists these (edit it freely; it is applied **only** to the command after the wake word, never to what the student dictates, and yes/no aliases only while Kalam is waiting for yes/no). Matching also ignores small sound differences (*dh/d/th/t*, *v/w*, *aa/a*, *ee/i*, *oo/u*, doubled letters) with a 0.75 similarity floor; an exact keyword or alias always beats a sound-alike.
+
+In `?dev=1` the dev panel lists every transcript, the recogniser's alternatives and what Kalam decided. **Download mishearing log** saves a JSON file of every wake-word sentence that matched nothing: send it to improve `aliases.json`. In the dev text box, type alternatives as `best guess | second | third`.
 
 **Yes / no** (when Kalam asks): ஆம், ஆமா, சரி, aam, seri, ok, yes / இல்லை, இல்ல, வேண்டாம், illai, vendam, no.
 
 **Spelling mode:** "C H L O R O", "C for cat", "capital C", "double L". Say "Kalam, undo" to remove the last letter and "Kalam, done" to finish. Kalam reads the letters back, then the whole word, and asks if it is correct.
 
-**A misheard command** (wake word, unknown intent) gets a double beep and the question *"Should I write it?"*. That way a student can still write about Dr. A.P.J. Abdul Kalam.
+**A misheard command** (a sentence that *starts* with the wake word but matches nothing, in any alternative) gets a double beep, *"Did not understand. Say 'Kalam, help'."* and *"Write it?"*. That way a student can still write about Dr. A.P.J. Abdul Kalam.
 
 ## Output
 
 When the student submits, or when time runs out, two files download:
 
-- `Kalam_<name>_<date>.pdf`: the answer script. It has a header, each question with its answer lines (numbered points kept), the footer *"Written by Kalam from the student's dictation. No content was generated or corrected."*, and an appendix with the verification history. Tamil is drawn with the self-hosted Noto Sans Tamil font through html2pdf.js, so ligatures render correctly. If PDF generation fails, Kalam falls back to the browser's print dialog.
-- `Kalam_<name>_history.json`: `{ time, question, line, heard, suggestion, outcome }` for every confirmed, spelled, kept-unconfirmed, deleted or replaced item, plus the number of commands used and any exam-screen incidents. **No audio is ever stored.**
+- `Kalam_<name>_<date>.pdf`: the answer script. It has a header, each question with its answer lines (numbered points kept), the footer *"Written by Kalam from the student's dictation. No content was generated or corrected."*, and an appendix: a plain-language **verification report** (what the student confirmed, which items need the invigilator's review) followed by the full history. Tamil is drawn with the self-hosted Noto Sans Tamil font through html2pdf.js, so ligatures render correctly. If PDF generation fails, Kalam falls back to the browser's print dialog.
+- `Kalam_<name>_history.json`: `{ time, question, line, heard, suggestion, outcome }` for every confirmed, spelled, verified, rejected, kept-unconfirmed, deleted or replaced item, a `summary` block (counts and `needsReview`), the number of commands used and any exam-screen incidents. **No audio is ever stored.**
 
 The exam autosaves to `localStorage` every 10 seconds and after every change. After a reload or crash, the setup screen offers to resume.
 
@@ -69,11 +110,13 @@ Kalam asks for fullscreen at Start. If the page leaves fullscreen, the window lo
 
 ## Known limits
 
-- **Chrome only.** Kalam needs desktop Google Chrome. Other browsers get a message.
+- **Built and tested on desktop Chrome.** Other Chromium browsers (Edge) show a warning but can be tried; Brave and Firefox have no usable speech recognition. Without the Web Speech API the Start button is disabled and the typed `?dev=1` mode is offered instead.
+- **Tamil-English code-mixed speech** depends on the browser's recogniser. Kalam does not run its own model; it catches errors with read-back, the glossary and spelling mode.
 - **The Tamil voice may need installing.** If the computer has no Tamil text-to-speech voice, Kalam speaks romanised Tamil with an Indian English voice. Tamil-script answer lines are transliterated for speaking only; the written answer is never changed. On Windows, add the Tamil language pack with its speech component.
 - **Online recognition.** If on-device recognition (`processLocally`) is not available for the language, audio goes to the browser's online speech service. Kalam asks the invigilator to approve this before the exam starts and never switches modes during the exam.
 - The recogniser decides how Tamil and English words come out in a code-mixed sentence. Kalam keeps them exactly as recognised.
 - The words after "replace X with Y" are written as recognised, but in lowercase.
+- The audio is not saved by Kalam, but online recognition sends it to the browser vendor's speech service once the invigilator approves it.
 
 ## Tests
 
@@ -81,7 +124,9 @@ Kalam asks for fullscreen at Start. If the page leaves fullscreen, the window lo
 node tests/run.js
 ```
 
-This runs plain Node tests (no framework, no dependencies) for wake-word detection, every intent in Tamil script, romanised Tamil and English, replace parsing, yes/no, spelling, Tamil number words, and glossary fuzzy matching.
+This runs plain Node tests (no framework, no dependencies) for wake-word detection (including mid-sentence and the Abdul Kalam guard), every intent in Tamil script, romanised Tamil and English with at least five natural phrasings each, aliases and sound-alike matching (and that dictation is never changed by them), recogniser alternatives, replace parsing, yes/no, spelling, Tamil number words, glossary fuzzy matching, delete-whole-answer and delete-last-N as single undo steps, layered help (group size, 600 ms gaps, length, topics, barge-in), short prompts, confirmation levels, the pause setting, the Space and follow-up-window paths, the verification report, and the full dictation pipeline.
+
+The tests do not cover real microphones, speech synthesis or the browser UI. `docs/MANUAL_TEST_CHECKLIST.md` lists what to check by hand.
 
 ## Project layout
 
@@ -92,14 +137,17 @@ app/                 static site (served by nginx, and deployed to GitHub Pages)
   js/state.js        exam state, lines model, undo stack
   js/recognizer.js   SpeechRecognition wrapper (auto-restart, errors, on-device check)
   js/speaker.js      speechSynthesis wrapper (voices, queue, rate, romanised fallback, echo guard)
-  js/commands.js     wake word + intent parsing (pure, unit-tested)
+  js/commands.js     wake word, intent parsing, aliases, sound-alike matching (pure, unit-tested)
+  js/help.js         layered help (4 commands at a time, 600 ms gaps, cancellable)
   js/dictation.js    sentence buffering, flagging, yes/no confirmation, spelling mode
   js/glossary.js     fuzzy matching (pure, unit-tested)
+  js/report.js       verification summary and "needs review" list (pure, unit-tested)
   js/timer.js, storage.js, exporter.js, sounds.js, prompts.js
-  data/paper.json, data/glossary.json
+  data/paper.json, data/glossary.json, data/common-words.json, data/aliases.json
   fonts/             Noto Sans Tamil (OFL)
   vendor/            html2pdf.js bundle (MIT), committed so nothing loads from a CDN
 tests/               node tests/run.js
+docs/                pitch-deck text, demo script, manual test checklist
 ```
 
 ## Deploy as a static site

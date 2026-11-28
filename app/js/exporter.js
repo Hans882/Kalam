@@ -1,5 +1,6 @@
 // exporter.js — PDF answer script (html2pdf, Noto Sans Tamil) and verification-history JSON.
 import { pointNumbers } from './state.js';
+import { summarize, summaryText } from './report.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const safeName = (s) => String(s || 'student').trim().replace(/[^\p{L}\p{N}]+/gu, '_').replace(/^_|_$/g, '') || 'student';
@@ -29,6 +30,7 @@ export function buildScript(exam, paper) {
   }).join('');
   const rows = exam.history.map((h) => `<tr><td>${esc(new Date(h.time).toLocaleTimeString())}</td><td>Q${h.question}</td><td>${h.line ?? ''}</td>
     <td>${esc(h.heard)}</td><td>${esc(h.spelled || h.suggestion)}</td><td>${esc(h.outcome)}</td></tr>`).join('');
+  const sum = summarize(exam);
   const incidents = exam.incidents.map((i) => `<li>${esc(new Date(i.time).toLocaleTimeString())} — ${esc(i.type)}</li>`).join('');
   el.innerHTML = `
     <header><h1>Kalam — Answer Script</h1>
@@ -37,7 +39,10 @@ export function buildScript(exam, paper) {
       <tr><td>Duration used</td><td colspan="3">${durationUsed(exam)}</td></tr></table></header>
     ${qs}
     <p class="note">Written by Kalam from the student's dictation. No content was generated or corrected.</p>
-    <section class="pdf-appendix"><h2>Appendix — Verification history</h2>
+    <section class="pdf-appendix"><h2>Appendix — Verification report</h2>
+      <p><b>Summary:</b> ${esc(summaryText(sum))}</p>
+      ${sum.review.length ? `<h3>For the invigilator to review</h3><ul>${sum.review.map((r) => `<li>Q${r.q}, line ${r.line}: ${esc(r.reason)} — “${esc(r.text)}”</li>`).join('')}</ul>` : ''}
+      <h3>Verification history</h3>
       <p>Commands used: ${exam.commandsUsed}. No audio was stored.</p>
       ${rows ? `<table class="hist"><thead><tr><th>Time</th><th>Q</th><th>Line</th><th>Heard</th><th>Suggested / spelled</th><th>Outcome</th></tr></thead><tbody>${rows}</tbody></table>` : '<p>No flagged words or edits.</p>'}
       ${incidents ? `<h3>Exam-screen incidents</h3><ul>${incidents}</ul>` : ''}
@@ -71,6 +76,7 @@ export async function exportPdf(exam, paper) {
 
 /** Verification history JSON. No audio is ever stored. */
 export function historyJson(exam) {
+  const sum = summarize(exam);
   return {
     app: 'Kalam',
     student: exam.name,
@@ -79,7 +85,9 @@ export function historyJson(exam) {
     startedAt: new Date(exam.startedAt).toISOString(),
     exportedAt: new Date().toISOString(),
     commandsUsed: exam.commandsUsed,
+    carefulMode: !!exam.verifyAll,
     audioStored: false,
+    summary: { text: summaryText(sum), counts: sum.counts, linesWritten: sum.lines, questionsAnswered: sum.answered, needsReview: sum.review },
     history: exam.history,
     incidents: exam.incidents,
   };

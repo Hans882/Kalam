@@ -5,106 +5,218 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Kalam — voice-only exam writing</title>
   <meta name="description" content="Kalam lets visually impaired students write exams by voice alone. It writes exactly what the student says.">
+  <meta name="theme-color" content="#2748c9">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%232748c9'/%3E%3Ctext x='16' y='23' font-size='20' font-family='Arial' font-weight='700' fill='white' text-anchor='middle'%3EK%3C/text%3E%3C/svg%3E">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-  <div id="browser-warning" class="banner red" hidden></div>
+  <a class="skip" href="#screen-setup">Skip to content</a>
+  <div id="browser-warning" class="banner warn" hidden></div>
   <div id="alert-banner" class="banner red" role="alert" hidden></div>
 
-  <!-- 4.1 Setup (invigilator) -->
-  <main id="screen-setup" class="screen">
-    <h1>Kalam <span class="ta">கலாம்</span></h1>
-    <p class="lead">Voice-only exam writing. Kalam writes exactly what the student says — it never generates, completes or corrects answers.</p>
+  <!-- ============ 1. SETUP (invigilator) ============ -->
+  <main id="screen-setup" class="screen setup">
+    <header class="brand">
+      <span class="logo" aria-hidden="true">K</span>
+      <span class="brand-name">Kalam <span class="ta">கலாம்</span></span>
+    </header>
 
-    <section id="resume-box" class="card notice" hidden>
-      <p id="resume-text"></p>
-      <button id="btn-resume-yes" class="btn">Yes, resume</button>
-      <button id="btn-resume-no" class="btn secondary">Start fresh</button>
-    </section>
+    <div class="setup-grid">
+      <section class="hero">
+        <h1>Your voice.<br>Your answers.<br>Your control.</h1>
+        <p class="lead">Kalam helps visually impaired students write an exam by speaking. They hear the question, say the answer, listen to it read back, and fix mistakes — all by voice.</p>
+        <ul class="points">
+          <li><b>Speak, don't type.</b> Tamil, English or a mix of both.</li>
+          <li><b>Hear it back.</b> Unclear sentences and science words are read out for a yes or no.</li>
+          <li><b>Never rewritten.</b> Kalam writes only what the student says. No AI answers.</li>
+        </ul>
+        <p id="paper-info" class="paper-chip"></p>
+      </section>
 
-    <section class="card">
-      <h2>Exam setup <small>(invigilator)</small></h2>
-      <label>Student name <input id="in-name" type="text" autocomplete="off" placeholder="e.g. Kavya"></label>
-      <fieldset>
-        <legend>Medium</legend>
-        <label class="radio"><input type="radio" name="medium" value="ta" checked> Tamil (ta-IN)</label>
-        <label class="radio"><input type="radio" name="medium" value="en"> English (en-IN)</label>
-      </fieldset>
-      <label>Exam length (minutes) <input id="in-minutes" type="number" min="1" max="180" value="30"></label>
-      <p id="paper-info" class="muted"></p>
-    </section>
+      <div class="setup-col">
+        <section id="resume-box" class="card notice" hidden>
+          <h2>Exam in progress</h2>
+          <p id="resume-text"></p>
+          <div class="row">
+            <button id="btn-resume-yes" class="btn">Resume exam</button>
+            <button id="btn-resume-no" class="btn ghost">Start fresh</button>
+          </div>
+        </section>
 
-    <section class="card">
-      <h2>Checks</h2>
-      <ul id="voice-check" class="checks"></ul>
-      <p id="voice-warning" class="warn" hidden>Tamil voice not installed. Kalam will speak romanised Tamil with an Indian English voice.</p>
-      <p id="rec-mode" class="muted"></p>
-      <button id="btn-mictest" class="btn secondary">Mic &amp; speaker check</button>
-      <p id="mictest-out" class="mictest" aria-live="polite"></p>
-    </section>
+        <section class="card steps">
+          <div class="step">
+            <span class="step-no">1</span>
+            <div class="step-body">
+              <h2>Who is writing?</h2>
+              <label class="field"><span class="sr-only">Student name</span>
+                <input id="in-name" type="text" autocomplete="off" placeholder="Student name, e.g. Kavya">
+              </label>
+              <fieldset class="seg">
+                <legend class="sr-only">Exam medium</legend>
+                <label><input type="radio" name="medium" value="ta" checked><span><b>தமிழ்</b><small>Tamil medium</small></span></label>
+                <label><input type="radio" name="medium" value="en"><span><b>English</b><small>English medium</small></span></label>
+              </fieldset>
+              <p class="muted small">Tamil medium listens in Tamil. If the student will mostly speak English, choose English.</p>
+            </div>
+          </div>
 
-    <button id="btn-start" class="btn big">Start exam</button>
-    <p class="muted small">Headphones recommended. The student never needs the screen after Start.</p>
+          <div class="step">
+            <span class="step-no">2</span>
+            <div class="step-body">
+              <h2>Check the sound</h2>
+              <p class="muted">Wear headphones. Press the button and say a few words.</p>
+              <button id="btn-mictest" class="btn secondary">Test microphone &amp; speaker</button>
+              <p id="mictest-out" class="mictest" aria-live="polite"></p>
+              <ul id="voice-check" class="chips"></ul>
+              <p id="voice-warning" class="note-warn" hidden>Tamil voice not installed. Kalam will speak romanised Tamil with an Indian English voice.</p>
+              <p id="rec-mode" class="muted small"></p>
+            </div>
+          </div>
+
+          <div class="step">
+            <span class="step-no">3</span>
+            <div class="step-body">
+              <h2>Start the exam</h2>
+              <button id="btn-start" class="btn big">Start exam</button>
+              <p class="muted small">After Start, the student does not need the screen.</p>
+              <details class="more">
+                <summary>More options</summary>
+                <div class="opt-row">
+                  <label class="field">Confirmations
+                    <select id="in-confirm">
+                      <option value="fewer">Fewer — ask only when very unsure</option>
+                      <option value="normal" selected>Normal — ask when unsure</option>
+                      <option value="careful">Careful — read back every sentence</option>
+                    </select>
+                  </label>
+                  <label class="field">Pause before saving a line
+                    <select id="in-pause">
+                      <option value="2000" selected>2 seconds</option>
+                      <option value="3000">3 seconds</option>
+                      <option value="4000">4 seconds</option>
+                    </select>
+                  </label>
+                </div>
+                <label class="field inline">Exam length <input id="in-minutes" type="number" min="1" max="180" value="30"> minutes</label>
+                <p class="muted small">Space bar: hold it, then say a command without "Kalam" (for the invigilator or a student who can press it).</p>
+              </details>
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
   </main>
 
-  <!-- 4.2 Exam -->
-  <main id="screen-exam" class="screen" hidden>
+  <!-- ============ 2. EXAM ============ -->
+  <main id="screen-exam" class="screen exam" hidden>
     <header class="topbar">
-      <span id="t-name" class="t-name"></span>
-      <span id="t-q" class="t-q"></span>
+      <span class="logo sm" aria-hidden="true">K</span>
+      <div class="who">
+        <span id="t-name" class="t-name"></span>
+        <span id="t-q" class="t-q"></span>
+      </div>
+      <nav id="tabs" class="tabs" aria-label="Questions"></nav>
+      <span id="t-status" class="pill" role="status">Listening</span>
       <span id="t-timer" class="t-timer" aria-label="Time left"></span>
-      <span id="t-status" class="pill">Listening</span>
     </header>
-    <nav id="tabs" class="tabs" aria-label="Questions"></nav>
-    <section class="question">
-      <h2 id="q-label"></h2>
-      <p id="q-text" class="q-text"></p>
-    </section>
-    <section class="answer" aria-label="Current answer">
-      <ol id="lines" class="lines"></ol>
-      <p id="buffer" class="buffer"></p>
-      <p id="interim" class="interim"></p>
-      <p id="spelling" class="spelling" hidden></p>
-    </section>
-    <section class="log">
-      <h3>Event log</h3>
-      <ul id="events"></ul>
-    </section>
+
+    <div class="exam-grid">
+      <div class="exam-main">
+        <section class="card question">
+          <h2 id="q-label" class="eyebrow"></h2>
+          <p id="q-text" class="q-text"></p>
+        </section>
+
+        <section class="card answer" aria-label="Current answer">
+          <h2 class="eyebrow">Your answer</h2>
+          <ol id="lines" class="lines"></ol>
+          <p id="buffer" class="buffer"></p>
+          <p id="interim" class="interim"></p>
+          <p id="spelling" class="spelling" hidden></p>
+          <p id="heard" class="heard" hidden></p>
+        </section>
+      </div>
+
+      <aside class="exam-side">
+        <section class="card says">
+          <h2 class="eyebrow">Kalam says</h2>
+          <p id="caption" class="caption" aria-hidden="true">Kalam will speak here.</p>
+        </section>
+
+        <section class="card cmds">
+          <h2 class="eyebrow">Try saying</h2>
+          <ul class="cmd-list">
+            <li><b>Kalam, read question 3</b><small>Moonaavadhu kelvi padinga</small></li>
+            <li><b>Kalam, read the last line</b><small>Kadaisi line thirumba padinga</small></li>
+            <li><b>Kalam, delete that line</b><small>Andha point-a delete pannunga</small></li>
+            <li><b>Kalam, replace X with Y</b><small>X-ku badhilaa Y podunga</small></li>
+            <li><b>Kalam, undo</b> · <b>new point</b> · <b>spell</b></li>
+            <li><b>Kalam, read my answer</b></li>
+            <li><b>Kalam, submit</b></li>
+          </ul>
+          <p class="muted small">Anything not starting with “Kalam” is written as the answer.</p>
+        </section>
+
+        <details class="card log">
+          <summary>Activity log</summary>
+          <ul id="events"></ul>
+        </details>
+      </aside>
+    </div>
+
     <footer class="invig">
-      <span class="muted small">Invigilator:</span>
+      <span class="muted small">Invigilator</span>
       <button id="btn-pause" class="btn small secondary">Pause</button>
       <button id="btn-resume" class="btn small secondary" disabled>Resume</button>
       <button id="btn-end" class="btn small danger">End exam</button>
     </footer>
   </main>
 
-  <!-- 4.3 Done -->
-  <main id="screen-done" class="screen" hidden>
-    <h1>Exam submitted</h1>
-    <p id="done-text" class="lead"></p>
-    <button id="btn-pdf" class="btn">Download PDF again</button>
-    <button id="btn-json" class="btn secondary">Download verification history (JSON)</button>
-    <button id="btn-new" class="btn secondary">New exam</button>
+  <!-- ============ 3. DONE ============ -->
+  <main id="screen-done" class="screen done" hidden>
+    <section class="card done-card">
+      <span class="tick" aria-hidden="true">✓</span>
+      <h1>Exam submitted</h1>
+      <p id="done-text" class="lead"></p>
+
+      <div id="done-stats" class="stats"></div>
+      <p id="done-summary" class="done-summary"></p>
+
+      <div id="done-review-box" class="review" hidden>
+        <h2>For the invigilator to review</h2>
+        <ul id="done-review"></ul>
+      </div>
+
+      <div class="row center">
+        <button id="btn-pdf" class="btn">Download answer script (PDF)</button>
+        <button id="btn-json" class="btn secondary">Download verification report (JSON)</button>
+        <button id="btn-new" class="btn ghost">New exam</button>
+      </div>
+    </section>
   </main>
 
-  <!-- 4.4 Developer panel (?dev=1) -->
+  <!-- ============ Developer panel (?dev=1) ============ -->
   <aside id="dev-panel" class="dev" hidden>
-    <h3>Dev: simulate utterance</h3>
+    <h3>Dev: simulate what the student says</h3>
     <input id="dev-text" type="text" placeholder="e.g. Kalam, read question one — press Enter" autocomplete="off">
     <div class="dev-row">
       <label class="radio"><input type="radio" name="dev-final" value="final" checked> Final</label>
       <label class="radio"><input type="radio" name="dev-final" value="interim"> Interim</label>
       <label>Confidence <input id="dev-conf" type="range" min="0" max="1" step="0.05" value="0.9"> <output id="dev-conf-out">0.90</output></label>
     </div>
+    <p class="muted small">Alternatives: separate with | (best guess first), e.g. <code>kalam and | kalam undo</code></p>
+    <table class="dev-heard"><thead><tr><th>Heard</th><th>Alternatives</th><th>Decision</th></tr></thead><tbody id="dev-heard"></tbody></table>
+    <button id="dev-download" class="btn secondary small" type="button">Download mishearing log</button>
   </aside>
 
-  <!-- 7.3 Online recognition approval -->
+  <!-- Online recognition approval -->
   <dialog id="modal-online">
+    <h2>Approve online speech recognition?</h2>
     <p id="modal-text"></p>
     <div class="modal-actions">
       <button id="btn-install" class="btn secondary" hidden>Download on-device model</button>
       <button id="btn-approve" class="btn">Approve</button>
-      <button id="btn-cancel" class="btn secondary">Cancel</button>
+      <button id="btn-cancel" class="btn ghost">Cancel</button>
     </div>
   </dialog>
 
