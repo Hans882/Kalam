@@ -26,7 +26,7 @@ export function createExam({ name, medium, minutes, paper, verifyAll = false, co
     confirmLevel: lvl, // fewer | normal | careful
     verifyAll: lvl === 'careful', // kept for older saved exams
     pauseMs: PAUSE_CHOICES.includes(pauseMs) ? pauseMs : 2000, // silence before a spoken line is saved
-    told: { spellOption: false, spellHow: false }, // one-time explanations already given in this exam
+    told: { spellOption: false, spellHow: false, yesNo: false }, // one-time explanations already given in this exam
     subject: paper.subject,
     startedAt: Date.now(),
     remainingSec: minutes * 60,

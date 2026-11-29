@@ -7,11 +7,25 @@ Run this on the machine you will use for the demo, in desktop Google Chrome, on 
 |---|---|
 | Open the setup screen | Paper info shows, Tamil and English voice checks listed |
 | Mic and speaker check | You hear the test line; what you say appears with a confidence value |
+| Reload the page, do not touch the mouse | The big "Press Enter to begin" button is selected |
+| Press Enter, allow the mic | Kalam speaks "Say Tamil, or say English" |
+| Say "Tamil" (and again with "English", and with T / E keys) | The language changes and "Would you like a short practice first?" follows |
+| Stay silent for the language question | After two tries Kalam says which language it is using and carries on |
+| Say "yes" to practice | A short explanation (speak / Kalam + command / hold Space / yes-no / help), then seven steps; each waits for you |
+| In practice: leave a step unanswered | It is repeated once ("I did not hear you"), then skipped |
+| In practice: Enter, Escape, "Kalam, skip", "Kalam, help" | Skip step, leave practice, skip step, repeat the step |
+| In practice step 3: speak with Space held | "Good. With Space you never need to say Kalam." Without Space: a hint |
+| After practice: stay silent | Kalam keeps waiting; the exam never starts without "yes" or S |
+| Say "no" at the end | Practice runs again |
+| Say "no" to the offer (or press S) | The exam starts: welcome, then question 1 |
+| Close the tab mid-exam, reopen, press Enter | The exam resumes ("Welcome back"), nothing is overwritten |
 | Start exam (Tamil medium) | Welcome, then question 1 is read without any command |
 | Start exam (English medium) | Same, in English |
-| Dictate a Tamil-English sentence | Written exactly as recognised, line saved with a click |
+| Dictate a Tamil-English sentence | Written exactly as recognised, then a two-note rising tick when the line is saved |
 | Speak in a noisy way / mumble | "…sentence. Correct?" is spoken (or set Confirmations to Careful) |
-| Say "yes" to the read-back | Line kept, no longer yellow |
+| Say "yes" to the read-back | Line kept, no longer yellow. The first read-back of the exam ends with "Say yes or no."; later ones do not |
+| "Kalam, where am I?" | "Question 3 of 5. 4 lines written. 12 minutes left." |
+| "Kalam, faster" twice, reload the page, start again | Kalam still speaks fast (the speed is remembered) |
 | Say "no" to the read-back | Second-best guess offered, or the line is removed and you are asked to repeat |
 | Say a wrong technical word | "chlorophyll?" is asked (the first time it also says "no" leads to spelling); yes confirms, no starts spelling with "Spell it." |
 | Voice spelling (C H L O R O…, "Kalam, done") | Letters read back, word reconstructed |

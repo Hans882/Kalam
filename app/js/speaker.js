@@ -134,5 +134,6 @@ export function createSpeaker({ onSpoken = () => {}, onStateChange = () => {} } 
     isSpeaking: () => !!current,
     recentlySpoke: () => !!current || Date.now() - last.endAt < 900,
     setRate: (r) => { rate = r; },
+    get rate() { return rate; },
   };
 }

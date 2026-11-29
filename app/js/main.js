@@ -2,6 +2,8 @@
 import { createExam, answer, currentLine, findLine, pushUndo, undo, deleteCurrentLine, deleteAnswerLines, deleteLastLines, addHistory, unanswered, pointNumbers, pruneFlags } from './state.js';
 import { setAliases, hasWakeWord, parseYesNo } from './commands.js';
 import { createHelp } from './help.js';
+import { createGuide } from './guide.js';
+import { stepRate, loadRate, saveRate } from './rate.js';
 import { createRecognizer, recognitionSupported, checkOnDevice, installOnDevice } from './recognizer.js';
 import { createSpeaker } from './speaker.js';
 import { createDictation } from './dictation.js';
@@ -43,14 +45,37 @@ let windowUntil = 0; // follow-up window: for a few seconds after a command, sho
 let windowTimer = null;
 let commandArmedUntil = 0; // Space pressed: the next thing said is a command
 let spaceHeld = false;
+let guideRec = null; // the recogniser used during the spoken start and practice
+const store = (() => { try { return localStorage; } catch { return null; } })();
 const WINDOW_MS = 6000;
 
 const speaker = createSpeaker({
-  onSpoken: (text) => { $('live').textContent = text; $('caption').textContent = text; log(`Kalam: ${text}`); },
+  onSpoken: (text) => { $('live').textContent = text; $('caption').textContent = text; const gc = $('guide-caption'); if (gc) gc.textContent = text; log(`Kalam: ${text}`); },
   onStateChange: (speaking) => { if (!speaking) lastSpeechAt = Date.now(); renderStatus(); },
 });
 const say = (prompt) => speaker.speak(prompt[speaker.mode] ?? prompt.en);
 const help = createHelp({ say });
+
+/** One step faster (+1) or slower (-1), remembered for next time. false = already at the limit. */
+function applyRate(dir) {
+  const now = speaker.rate;
+  const next = stepRate(now, dir);
+  if (next === now) return false;
+  speaker.setRate(next);
+  saveRate(store, next);
+  return true;
+}
+const changeRate = (dir) => say(applyRate(dir) ? (dir > 0 ? P.rateFast() : P.rateSlow()) : (dir > 0 ? P.rateFastest() : P.rateSlowest()));
+
+// The spoken start: language by voice, how to use Kalam, practice, then the exam (see guide.js).
+const guide = createGuide({
+  say,
+  stopSpeaking: () => speaker.stop(),
+  setMedium: guideSetMedium,
+  onRate: applyRate,
+  sound: { beep: sounds.beep, saved: sounds.saved, success: sounds.success },
+  log: (m) => log(m),
+});
 
 const dict = createDictation({
   exam: () => exam,
@@ -95,6 +120,7 @@ function banner(text) { const b = $('alert-banner'); b.textContent = text; b.hid
 async function boot() {
   const [p, g, common, aliases] = await Promise.all(['paper', 'glossary', 'common-words', 'aliases'].map((n) => fetch(`data/${n}.json`).then((r) => r.json())));
   setAliases(aliases);
+  speaker.setRate(loadRate(store));
   paper = p;
   glossaryIndex = buildIndex(g, common);
   const urlMin = parseInt(params.get('minutes'), 10);
@@ -104,10 +130,12 @@ async function boot() {
   await speaker.ready();
   voiceCheck();
   recModeCheck();
+  $('in-recmode').addEventListener('change', recModeCheck);
   document.querySelectorAll('input[name=medium]').forEach((r) => r.addEventListener('change', () => { voiceCheck(); recModeCheck(); }));
   if (window.speechSynthesis) speechSynthesis.addEventListener('voiceschanged', voiceCheck);
   resumeCheck();
   $('btn-start').onclick = () => startExam();
+  $('btn-guided').onclick = guidedStart;
   $('btn-mictest').onclick = micTestToggle;
   $('btn-pause').onclick = () => { pause('invigilator'); say(P.paused()); };
   $('btn-resume').onclick = resume;
@@ -153,6 +181,7 @@ async function recModeCheck() {
   const m = medium();
   const el = $('rec-mode');
   if (!recognitionSupported()) { el.textContent = 'Speech recognition: not supported in this browser.'; return; }
+  if ($('in-recmode').value === 'online') { el.textContent = 'Recognition: Chrome\'s online speech service (you approve this at Start).'; return; }
   const st = await checkOnDevice(langsNeeded(m));
   el.textContent = {
     available: 'Recognition: on this computer (audio stays here).',
@@ -164,8 +193,9 @@ async function recModeCheck() {
 async function ensureRecMode(m) {
   if (!recognitionSupported()) return true;
   const langs = langsNeeded(m);
+  const wantOnline = $('in-recmode').value === 'online'; // on-device models are often less accurate, so the invigilator can choose online
   const st = await checkOnDevice(langs);
-  if (st === 'available') { recLocal = true; return true; }
+  if (st === 'available' && !wantOnline) { recLocal = true; return true; }
   if (approvedOnline === m) { recLocal = false; return true; }
   const res = await approvalModal(m, st, langs);
   if (res === 'local') { recLocal = true; return true; }
@@ -177,9 +207,11 @@ function approvalModal(m, st, langs) {
   return new Promise((resolve) => {
     const d = $('modal-online');
     const name = m === 'ta' ? 'Tamil (ta-IN), and English (en-IN) for spelling,' : 'English (en-IN)';
-    $('modal-text').textContent = `On-device recognition for ${name} is not available. Audio will be sent to the browser's online speech service. Approve to continue?`;
+    $('modal-text').textContent = st === 'available'
+      ? `You chose online recognition for ${name}. Audio will be sent to the browser's online speech service. Approve to continue?`
+      : `On-device recognition for ${name} is not available. Audio will be sent to the browser's online speech service. Approve to continue?`;
     const inst = $('btn-install');
-    inst.hidden = st !== 'downloadable';
+    inst.hidden = st !== 'downloadable'; // (hidden also when on-device is already installed and online was chosen)
     inst.disabled = false;
     inst.textContent = 'Download on-device model';
     const done = (r) => { d.oncancel = null; if (d.open) d.close(); resolve(r); };
@@ -245,6 +277,101 @@ function requestFs() {
 }
 function exitFs() { if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); }
 
+
+// ---------------- spoken start (guide) ----------------
+function setMediumRadio(m) {
+  const r = document.querySelector(`input[name=medium][value=${m}]`);
+  if (r && !r.checked) { r.checked = true; r.dispatchEvent(new Event('change')); }
+}
+
+function startGuideRec(lang, local) {
+  if (guideRec) guideRec.stop();
+  guideRec = createRecognizer({ lang, local, onResult: handleResult, onFailure: guideMicFailure, onError: micError });
+  guideRec.start();
+}
+
+function guideMicFailure(err) {
+  log(`Mic failure: ${err}`);
+  banner(`${MIC_HELP[err] || `Microphone / recognition failure (${err}). Check the mic and network.`}`);
+  $('alert-banner').dataset.kind = 'mic';
+  say(P.micFail());
+}
+
+/** The guide picked a language: switch the voice and the listening language (Tamil may need the invigilator's approval). */
+async function guideSetMedium(m) {
+  setMediumRadio(m);
+  speaker.configure(m);
+  if (m === 'en') return 'en'; // already listening in en-IN
+  if (!(await ensureRecMode(m))) { // the invigilator refused online recognition for Tamil: carry on in English
+    setMediumRadio('en');
+    speaker.configure('en');
+    return 'en';
+  }
+  startGuideRec(langFor(m), recLocal);
+  return m;
+}
+
+function abortGuide() {
+  phase = 'setup';
+  if (guideRec) { guideRec.stop(); guideRec = null; }
+  exitFs();
+  $('btn-guided').disabled = false;
+  $('guide-box').classList.remove('running');
+}
+
+/** "Press Enter to begin": the student can get from here to the first question without seeing or touching anything else. */
+async function guidedStart() {
+  if (phase !== 'setup') return;
+  sounds.unlockAudio(); // this key press or click is the gesture that allows sound, the microphone and fullscreen
+  stopMicTest();
+  const saved = loadExam();
+  if (saved) return startExam(saved); // an interrupted exam is resumed, never overwritten
+  requestFs();
+  phase = 'guide';
+  windowUntil = 0;
+  commandArmedUntil = 0;
+  $('btn-guided').disabled = true;
+  $('guide-box').classList.add('running');
+  if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+  if (DEV) $('dev-panel').hidden = false;
+  speaker.configure('en'); // the first question ("Tamil or English?") is asked in an Indian English voice
+  if (!(await ensureRecMode('en'))) return abortGuide();
+  startGuideRec('en-IN', recLocal);
+  const res = await guide.run({ medium: medium(), questions: paper.questions.length, minutes: parseInt($('in-minutes').value, 10) || paper.minutes });
+  if (guideRec) { guideRec.stop(); guideRec = null; }
+  if (!res.start) return abortGuide();
+  setMediumRadio(res.medium);
+  return startExam();
+}
+
+/** What the microphone hears during the spoken start. Same rules as the exam: Kalam's own voice and background talk are ignored. */
+function handleGuideResult(r) {
+  const text = r.transcript || '';
+  const alts = r.alternatives || [];
+  if (!r.isFinal || !text.trim()) return;
+  const forced = Date.now() < commandArmedUntil;
+  if (speaker.isSpeaking()) {
+    // Talking over Kalam works only with "Kalam …" or while Space is held; otherwise it is Kalam's own voice coming back.
+    if (!(forced || hasWakeWord(text, alts))) { log(`Ignored while Kalam was speaking: "${text}"`); return; }
+    speaker.stop();
+  } else if (speaker.recentlySpoke() && speaker.isEcho(text)) {
+    log(`Ignored echo: "${text}"`);
+    return;
+  }
+  if (forced) { commandArmedUntil = 0; renderStatus(); }
+  recordHeard({ text, alts: alts.map((a) => a.transcript), confidence: r.confidence, decision: 'guide' });
+  guide.feed({ text, alternatives: alts, forced });
+}
+
+// One key for each choice the guide offers: T / E language, P practice, S start, Enter skip, Escape leave the practice.
+document.addEventListener('keydown', (e) => {
+  if (phase !== 'guide' || typing(e.target) || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+  const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+  if (!['t', 'e', 'p', 's', 'Enter', 'Escape'].includes(k)) return;
+  e.preventDefault();
+  guide.key(k);
+});
+
 // ---------------- exam lifecycle ----------------
 async function startExam(resumed = null) {
   sounds.unlockAudio(); // this click is the user gesture that unlocks audio and mic
@@ -257,12 +384,14 @@ async function startExam(resumed = null) {
     name: $('in-name').value.trim() || 'Student', medium: m, minutes, paper,
     confirmLevel: $('in-confirm').value, pauseMs: parseInt($('in-pause').value, 10) || 2000,
   });
+  if (guideRec) { guideRec.stop(); guideRec = null; }
   help.reset();
   heardLog = [];
   windowUntil = 0;
   commandArmedUntil = 0;
   speaker.configure(m);
   phase = 'exam';
+  if (DEV) $('dev-panel').hidden = false;
   paused = false;
   micReady = false;
   examStartedAt = Date.now();
@@ -299,6 +428,7 @@ function save() { if (exam && !exam.submitted && phase === 'exam') saveExam(exam
 function changed() { save(); renderExam(); }
 
 function handleResult(r) {
+  if (phase === 'guide') return handleGuideResult(r);
   if (phase !== 'exam' || paused) return;
   micReady = true;
   const text = r.transcript || '';
@@ -373,7 +503,7 @@ function downloadMishearings() {
 // ---------------- Space = "the next thing I say is a command" ----------------
 const typing = (t) => t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT');
 document.addEventListener('keydown', (e) => {
-  if (e.code !== 'Space' || phase !== 'exam' || typing(e.target)) return;
+  if (e.code !== 'Space' || (phase !== 'exam' && phase !== 'guide') || typing(e.target)) return;
   e.preventDefault();
   if (e.repeat || spaceHeld) return;
   spaceHeld = true;
@@ -679,8 +809,8 @@ async function execute(cmd, raw) {
   switch (cmd.intent) {
     case 'READ_QUESTION': return goQuestion(cmd.n - 1);
     case 'REPEAT': return readQuestion();
-    case 'SLOWER': speaker.setRate(0.7); return say(P.rateSlow());
-    case 'FASTER': speaker.setRate(1.0); return say(P.rateFast());
+    case 'SLOWER': return changeRate(-1);
+    case 'FASTER': return changeRate(1);
     case 'READ_LINE':
       if (cmd.last && a.lines.length) { a.cursor = a.lines.length - 1; renderExam(); }
       return currentLine(exam) ? readLines(exam.q, [a.cursor], false) : say(P.noLine());
@@ -701,6 +831,7 @@ async function execute(cmd, raw) {
     case 'NEXT_Q': return exam.q >= paper.questions.length - 1 ? say(P.lastQ()) : goQuestion(exam.q + 1);
     case 'PREV_Q': return exam.q <= 0 ? say(P.firstQ()) : goQuestion(exam.q - 1);
     case 'TIME_LEFT': return say(P.timeLeft(Math.max(1, Math.ceil(timer.remaining / 60))));
+    case 'WHERE_AM_I': return say(P.whereAmI(exam.q + 1, paper.questions.length, a.lines.length, Math.max(1, Math.ceil(timer.remaining / 60))));
     case 'PENDING': { const e = unanswered(exam); return say(e.length ? P.pending(e) : P.allAnswered()); }
     case 'READ_ANSWER': return a.lines.length ? readLines(exam.q, allIdx(exam.q), true) : say(P.noLine());
     case 'READ_ALL': return readAll();
@@ -770,7 +901,7 @@ function renderExam() {
 
 // ---------------- dev panel ----------------
 function setupDev() {
-  $('dev-panel').hidden = false;
+  $('dev-panel').hidden = true; // shown once the exam starts, so it never covers the setup screen
   const conf = $('dev-conf');
   const showConf = () => { $('dev-conf-out').value = Number(conf.value) ? Number(conf.value).toFixed(2) : '0 (unknown)'; };
   conf.oninput = showConf;
@@ -779,13 +910,15 @@ function setupDev() {
     if (e.key !== 'Enter') return;
     const isFinal = document.querySelector('input[name=dev-final]:checked').value === 'final';
     // "best guess | second guess | third guess" simulates the recogniser's alternatives
-    const guesses = $('dev-text').value.split('|').map((x) => x.trim()).filter(Boolean);
+    let raw = $('dev-text').value.trim();
+    if (raw.startsWith('!')) { raw = raw.slice(1); commandArmedUntil = Date.now() + 8000; } // "!read my answer" = Space held
+    const guesses = raw.split('|').map((x) => x.trim()).filter(Boolean);
     handleResult({ transcript: guesses[0] || '', confidence: Number(conf.value), isFinal, alternatives: guesses.map((transcript) => ({ transcript, confidence: Number(conf.value) })) });
     if (isFinal) $('dev-text').value = '';
   });
   $('dev-download').onclick = downloadMishearings;
   // typed demo mode has no microphone, so there is nothing to wait for
-  window.kalamDev = { get exam() { return exam; }, get heardLog() { return heardLog; } };
+  window.kalamDev = { get exam() { return exam; }, get heardLog() { return heardLog; }, get phase() { return phase; } };
 }
 
 boot().catch((e) => { console.error(e); banner(`Kalam failed to start: ${e.message}`); });

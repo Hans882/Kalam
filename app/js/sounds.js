@@ -24,7 +24,11 @@ function tone(freq, start, dur, gain = 0.15, type = 'sine') {
 
 /** Short high beep: command understood. */
 export const beep = () => tone(1046, 0, 0.12, 0.18);
-/** Soft low click: sentence saved. */
+/** Soft low click: one spelled letter heard. */
 export const click = () => tone(320, 0, 0.05, 0.12, 'triangle');
 /** Double low beep: command not understood. */
 export const errorBeep = () => { tone(220, 0, 0.14, 0.2, 'square'); tone(220, 0.2, 0.14, 0.2, 'square'); };
+/** Two soft rising notes: a dictated line was saved. Different from the single high command beep. */
+export const saved = () => { tone(660, 0, 0.09, 0.16); tone(880, 0.09, 0.12, 0.16); };
+/** Three rising notes: a practice section finished. */
+export const success = () => { tone(660, 0, 0.1, 0.14); tone(880, 0.1, 0.1, 0.14); tone(1175, 0.2, 0.16, 0.14); };

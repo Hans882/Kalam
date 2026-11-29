@@ -119,6 +119,7 @@ const K = {
   stop: ['நில்', 'நிறுத்த', 'nillu', 'nil', 'niruthu', 'stop', 'wait'],
   spell: ['ஸ்பெல்', 'spell'],
   done: ['முடிஞ்ச', 'முடிந்த', 'முடிச்ச', 'mudinj', 'mudinch', 'mudinth', 'done', 'finish', 'complete', 'over'],
+  where: ['எங்க', 'எங்கே', 'enga', 'engae', 'where', 'status'],
   help: ['உதவி', 'udhavi', 'uthavi', 'help', 'commands'],
   edit: ['replace', 'edit', 'மாற்று', 'maatru', 'maathu', 'change', 'correct'],
   submit: ['சப்மிட', 'submit', 'sabmit'],
@@ -150,6 +151,7 @@ const INTENTS = [
   { intent: 'FASTER', req: ['fast'], opt: ['read'] },
   { intent: 'UNDO', req: ['undo'], opt: [] },
   { intent: 'TIME_LEFT', req: ['time'], opt: ['left'] },
+  { intent: 'WHERE_AM_I', req: ['where'], opt: [] },
   { intent: 'STOP', req: ['stop'], opt: [] },
   { intent: 'SPELL', req: ['spell'], opt: [] },
   { intent: 'SPELL_END', req: ['done'], opt: [] },
@@ -354,7 +356,7 @@ export function isWakeOnly(text) {
 }
 
 /** Commands that may be accepted without "Kalam" inside the short follow-up window (nothing destructive). */
-const WINDOW_OK = new Set(['READ_QUESTION', 'REPEAT', 'READ_LINE', 'READ_ANSWER', 'READ_ALL', 'NEXT_Q', 'PREV_Q', 'TIME_LEFT', 'PENDING',
+const WINDOW_OK = new Set(['READ_QUESTION', 'REPEAT', 'READ_LINE', 'READ_ANSWER', 'READ_ALL', 'NEXT_Q', 'PREV_Q', 'TIME_LEFT', 'PENDING', 'WHERE_AM_I',
   'SLOWER', 'FASTER', 'UNDO', 'STOP', 'HELP', 'SPELL']);
 
 /**

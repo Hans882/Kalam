@@ -4,13 +4,20 @@
 
 **The solution.** With Kalam the student hears each question, dictates the answer, fixes mistakes and reviews everything **by voice alone**. Kalam *reads uncertain sentences back* and waits for a spoken yes or no, so a student who cannot see the screen still knows what was written. Kalam **never generates, completes, corrects, rephrases or fixes the grammar of an answer**. It writes exactly what she says. If a science term sounds slightly off, Kalam asks before changing anything, and the student can spell the word letter by letter. Every confirmation, spelling, deletion and replacement goes into a verification history next to the PDF answer script.
 
-**Where it fits.** Kalam is an assistive practice and supervised-examination tool. It does not replace the scribe that exam rules allow for eligible students; it lets the student dictate, hear, confirm and correct their own answer, and gives the invigilator a verification report. Use in an official examination needs approval from the examination authority.
+**Where it fits.** Kalam removes the student's dependence on a scribe's understanding. Use in official board exams needs approval from the examination authority; until then, a scribe remains the fallback. Kalam lets the student dictate, hear, confirm and correct their own answer, and gives the invigilator a verification report.
 
 | | Scribe only | With Kalam |
 |---|---|---|
 | Flow | Student speaks, scribe writes, student relies on the scribe | Student speaks, Kalam writes, **student hears it back, confirms or corrects**, exports |
 | Check | Depends on the scribe reading back | Every uncertain sentence and technical word is confirmed by the student's own voice |
 | Record | Handwritten script | PDF script plus a verification report (what was confirmed, spelled, replaced, left unconfirmed) |
+
+## For judges: test it in 60 seconds
+
+1. `docker compose up`, then open **http://localhost:8080** in desktop Chrome (no keys, no setup). The main screen appears at once.
+2. **With a microphone:** press **Enter** (the big button is already selected) and allow the mic. Kalam speaks: say *"English"* (or press **E**), then *"yes"* for a one-minute **practice**, or *"no"* (or press **S**) to go straight to the exam. Kalam reads question 1. Say a sentence, wait two seconds, then say *"Kalam, read my answer"*. Hold **Space** and say a command if "Kalam" is not picked up.
+3. **Reviewer fallback only (no microphone, or not Chrome).** Kalam is a voice product and this is not how it is meant to be used. If you cannot speak to it, open **http://localhost:8080/?dev=1&minutes=5**, press Start, and type what the student would say into the box at the bottom right (Enter to send). Try `Plants make food using sunlight`, then `Kalam, read my answer`, then `Kalam, delete whole answer`, `yes`, `Kalam, undo`, and `Kalam, submit`.
+4. Live link: see the repository description.
 
 ## Run
 
@@ -21,21 +28,21 @@ docker compose up
 Then open **http://localhost:8080** in **desktop Google Chrome** and allow the microphone. Headphones are recommended so Kalam does not hear its own voice.
 
 - **No API keys are needed.** Speech recognition and speech output use Chrome's built-in Web Speech API (`SpeechRecognition`, `speechSynthesis`). The app makes no other network calls.
-- **Try it without a mic:** http://localhost:8080/?dev=1 opens a panel where typed text goes through the same pipeline as real speech (final or interim, with a confidence value).
+- **Testing tool (not the product):** http://localhost:8080/?dev=1 opens a developer panel that shows what Chrome heard and lets you type test sentences through the same pipeline.
 - **Short demo:** http://localhost:8080/?minutes=5 (you can combine them: `?dev=1&minutes=5`).
 - Without Docker, any static server works, for example `npx serve app` or `python -m http.server -d app 8080`.
 - Open it on `localhost` (or HTTPS). Browsers only allow the microphone on a secure origin, so `http://<some-ip>:8080` will not get microphone access.
-- **No microphone, or not Chrome?** Open `/?dev=1` to type what the student would say. Every typed line goes through the same pipeline as real speech.
+- **No microphone, or not Chrome?** Use `/?dev=1` as a reviewer fallback only; it is a test harness, not a feature for students.
 
 ## How it works
 
-1. The invigilator enters the student's name, picks **Tamil** or **English** medium, runs the mic and speaker check, and presses **Start exam**. Kalam goes fullscreen.
-   Kalam greets the student and **reads the first question straight away**, so no command is needed to begin.
-2. **Anything with "Kalam" in it is a command. Everything else is dictation.** After a pause (2, 3 or 4 seconds, chosen at setup; default 2), the dictated words become a new line. A soft click means the line was saved. Saying **"Kalam, new point"** before a line makes it a numbered point in the PDF; other lines are plain paragraphs.
-3. **Voice read-back of uncertain speech.** If the speech recogniser's confidence for a sentence is below 0.75, Kalam reads it back in four words: *"{sentence}. Correct?"* (Tamil medium: *"{sentence}. Sari-aa?"*). **Yes** keeps it. **No** offers the recogniser's second-best guess (*"{second guess}?"*); if that is also wrong, the sentence is removed and the student says it again. If nobody answers, the words are kept and listed for the invigilator. The line is also shaded yellow for sighted invigilators. **Confirmations** at setup: **Fewer** (read back below 0.5), **Normal** (below 0.75, the default) or **Careful** (every sentence). If the browser reports no confidence value at all (0), Kalam cannot tell which sentences are uncertain and does not read back, so use Careful there.
-4. Words that are *near* matches to the Class 10 Science glossary (about 140 terms across Biology, Chemistry and Physics, in English and Tamil script) are highlighted yellow. Kalam asks just *"chlorophyll?"*. **Yes** confirms the term, **no** starts spelling mode, and silence keeps the word as she said it. The first time in an exam Kalam also says that "no" leads to spelling; after that it does not repeat it. Ordinary English words (a 27,000-word list in `data/common-words.json`) are never mistaken for science terms.
-5. Sounds: a high beep means the command was understood. A double low beep means it was not. Replies are short on purpose: a command gets the beep and one or two words ("Deleted.", "Undone.").
-6. At the end Kalam says how many items the student confirmed and how many still need the invigilator.
+1. **Spoken start (no screen needed).** The invigilator may type the student's name and allow the microphone once. The student then presses **Enter** (the big button is selected when the page opens). Kalam speaks and listens: **"Say Tamil, or say English"** (or press **T** / **E**), then **"Would you like a short practice first?"** (say yes or no, or press **P** / **S**). Kalam goes fullscreen, greets the student and **reads the first question straight away**, so no command is needed to begin. An invigilator who prefers the screen can use the **Start exam now** button, which skips the spoken start. If a previous exam was interrupted, pressing Enter **resumes** it instead of starting a new one.
+2. **Practice mode.** If the student says yes, Kalam first explains, in a few short sentences, how to use it: *speak your answer and it is written exactly; to give a command say "Kalam" and then the command; or hold the Space bar and say only the command; when Kalam asks a question say yes or no; say "Kalam, help" any time.* Then seven short steps, each waiting for the student to do the thing: say a sentence, "Kalam, read my answer", the same with the Space bar, a yes/no question, "Kalam, delete this line" then "Kalam, undo", "Kalam, faster / slower", and "Kalam, where am I". It is **not timed and nothing is saved**. If a step is not answered it is repeated once and then skipped; **Enter** skips a step (or the spoken explanation), **Escape** leaves the practice, "Kalam, skip" also works, and "Kalam, help" repeats the step. At the end Kalam asks *"Are you ready to start the exam?"*: yes starts, no practises again. It never starts the exam clock without an answer.
+3. **Anything with "Kalam" in it is a command. Everything else is dictation.** After a pause (2, 3 or 4 seconds, chosen at setup; default 2), the dictated words become a new line. A short two-note rising tick means the line was saved (a different sound from the single high command beep). Saying **"Kalam, new point"** before a line makes it a numbered point in the PDF; other lines are plain paragraphs.
+4. **Voice read-back of uncertain speech.** If the speech recogniser's confidence for a sentence is below 0.75, Kalam reads it back: *"{sentence}. Correct?"* (Tamil medium: *"{sentence}. Sari-aa?"*). **The first yes/no question of an exam also says how to answer** (*"…Correct? Say yes or no."*); after that it is just *"Correct?"*. **Yes** keeps it. **No** offers the recogniser's second-best guess (*"{second guess}?"*); if that is also wrong, the sentence is removed and the student says it again. If nobody answers, the words are kept and listed for the invigilator. The line is also shaded yellow for sighted invigilators. **Confirmations** at setup: **Fewer** (read back below 0.5), **Normal** (below 0.75, the default) or **Careful** (every sentence). If the browser reports no confidence value at all (0), Kalam cannot tell which sentences are uncertain and does not read back, so use Careful there.
+5. Words that are *near* matches to the Class 10 Science glossary (about 140 terms across Biology, Chemistry and Physics, in English and Tamil script) are highlighted yellow. Kalam asks just *"chlorophyll?"*. **Yes** confirms the term, **no** starts spelling mode, and silence keeps the word as she said it. The first time in an exam Kalam also says that "no" leads to spelling; after that it does not repeat it. Ordinary English words (a 27,000-word list in `data/common-words.json`) are never mistaken for science terms.
+6. Sounds: a high beep means the command was understood. A double low beep means it was not. Replies are short on purpose: a command gets the beep and one or two words ("Deleted.", "Undone.").
+7. At the end Kalam says how many items the student confirmed and how many still need the invigilator.
 
 ## Command cheat sheet
 
@@ -45,7 +52,8 @@ Each command is matched by keywords in Tamil script, romanised Tamil or English.
 |---|---|---|
 | Read a question | கலாம், முதல் / இரண்டாவது / மூன்றாவது கேள்வி படிங்க · *Kalam, moonaavadhu kelvi padinga* | Kalam, read question one / two / three |
 | Repeat question | கலாம், திரும்ப படிங்க · மறுபடியும் | Kalam, repeat · again · once more |
-| Slower / faster | கலாம், மெல்ல படிங்க / வேகமா படிங்க | Kalam, slower / faster |
+| Slower / faster | கலாம், மெல்ல படிங்க / வேகமா படிங்க | Kalam, slower / faster (eight steps from slow to very fast; **remembered** for the next exam on this computer) |
+| **Where am I** | கலாம், நான் எங்க இருக்கேன்? | Kalam, where am I? → *"Question 3 of 5. 4 lines written. 12 minutes left."* |
 | Read current line | கலாம், இந்த வரி படிங்க | Kalam, read this line |
 | Read the **last** line | கலாம், கடைசி line திரும்ப படிங்க | Kalam, read the last line |
 | Delete a line | கலாம், இந்த வரியை delete பண்ணுங்க · கடைசி வரியை நீக்குங்க | Kalam, delete / remove this line · the last line |
@@ -73,7 +81,7 @@ Each command is matched by keywords in Tamil script, romanised Tamil or English.
 |---|---|
 | 1 | read question two, read my answer, undo, submit |
 | 2 (editing) | read this line, delete this line, delete whole answer, replace |
-| 3 (moving around) | next question, previous question, time left, which questions are left |
+| 3 (moving around) | next question, previous question, time left, where am I |
 | 4 (spelling and points) | spell, then the letters, done, new point |
 
 Ask for one topic directly: **"Kalam, help delete"** (or "delete help"), **"spelling help"**, **"time help"**. Help is context-aware: while Kalam waits for yes/no it only says *"Aam, illai, sollunga"*; in spelling mode it only explains spelling.
@@ -83,11 +91,15 @@ Ask for one topic directly: **"Kalam, help delete"** (or "delete help"), **"spel
 - **Hold Space** (the invigilator, or a student who can press it): a beep, then say the command **without "Kalam"**. The pill shows *Command*.
 - **Follow-up window:** for 6 seconds after a command, a short (up to four words) read, move or undo command works without "Kalam" (pill: *Command window*). Delete and submit always need "Kalam". "Kalam" stays the default.
 
+### If recognition is poor
+
+Kalam uses Chrome's own speech recognition, so accuracy is Chrome's. In order of effect: (1) at setup choose **Speech recognition: Online**, because the on-device model is usually less accurate, especially for Tamil and code-mixed speech; (2) use a headset microphone in a quiet room, since a laptop mic hears fans, keys and echo; (3) **hold Space** and speak the command, so Chrome does not need to catch "Kalam" at all; (4) check `?dev=1` to see what Chrome actually heard, and add those spellings to `app/data/aliases.json`.
+
 ### When Chrome mishears
 
 Chrome often hears "undo" as "and" or "question two" as "question to". `app/data/aliases.json` lists these (edit it freely; it is applied **only** to the command after the wake word, never to what the student dictates, and yes/no aliases only while Kalam is waiting for yes/no). Matching also ignores small sound differences (*dh/d/th/t*, *v/w*, *aa/a*, *ee/i*, *oo/u*, doubled letters) with a 0.75 similarity floor; an exact keyword or alias always beats a sound-alike.
 
-In `?dev=1` the dev panel lists every transcript, the recogniser's alternatives and what Kalam decided. **Download mishearing log** saves a JSON file of every wake-word sentence that matched nothing: send it to improve `aliases.json`. In the dev text box, type alternatives as `best guess | second | third`.
+In `?dev=1` the dev panel lists every transcript, the recogniser's alternatives and what Kalam decided. **Download mishearing log** saves a JSON file of every wake-word sentence that matched nothing: send it to improve `aliases.json`. In the dev text box, type alternatives as `best guess | second | third`, and start with `!` to act as if Space were held (`!read my answer`).
 
 **Yes / no** (when Kalam asks): ஆம், ஆமா, சரி, aam, seri, ok, yes / இல்லை, இல்ல, வேண்டாம், illai, vendam, no.
 
@@ -110,9 +122,11 @@ Kalam asks for fullscreen at Start. If the page leaves fullscreen, the window lo
 
 ## Known limits
 
-- **Built and tested on desktop Chrome.** Other Chromium browsers (Edge) show a warning but can be tried; Brave and Firefox have no usable speech recognition. Without the Web Speech API the Start button is disabled and the typed `?dev=1` mode is offered instead.
+- **Built and tested on desktop Chrome.** Other Chromium browsers (Edge) show a warning but can be tried; Brave and Firefox have no usable speech recognition. Without the Web Speech API both start buttons are disabled and the typed `?dev=1` mode is offered instead.
 - **Tamil-English code-mixed speech** depends on the browser's recogniser. Kalam does not run its own model; it catches errors with read-back, the glossary and spelling mode.
 - **The Tamil voice may need installing.** If the computer has no Tamil text-to-speech voice, Kalam speaks romanised Tamil with an Indian English voice. Tamil-script answer lines are transliterated for speaking only; the written answer is never changed. On Windows, add the Tamil language pack with its speech component.
+- **The microphone permission is asked once, by Chrome, with a pop-up.** A blind student cannot click it, so the invigilator allows it before handing over (Chrome remembers the choice for `localhost`). The spoken start cannot do this part for her.
+- **Screen readers.** The spoken start is made for a student with no screen reader running: Kalam does the speaking, and a screen reader reading the same words at the same time would talk over it. The page is labelled for screen readers (the first control is the Enter button), but the exam flow itself is voice, not screen-reader, driven.
 - **Online recognition.** If on-device recognition (`processLocally`) is not available for the language, audio goes to the browser's online speech service. Kalam asks the invigilator to approve this before the exam starts and never switches modes during the exam.
 - The recogniser decides how Tamil and English words come out in a code-mixed sentence. Kalam keeps them exactly as recognised.
 - The words after "replace X with Y" are written as recognised, but in lowercase.

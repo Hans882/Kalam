@@ -43,9 +43,9 @@ const HELP_GROUPS = [
     en: ['Kalam, read this line.', 'Kalam, delete this line.', 'Kalam, delete whole answer.', 'Kalam, replace this with that.'],
   },
   { // 2 moving around
-    ta: ['கலாம், அடுத்த கேள்வி.', 'கலாம், முந்தைய கேள்வி.', 'கலாம், எவ்வளவு நேரம்?', 'கலாம், எந்த கேள்வி பாக்கி?'],
-    roman: ['Kalam, aduththa kelvi.', 'Kalam, munthaya kelvi.', 'Kalam, evvalavu neram?', 'Kalam, endha kelvi baaki?'],
-    en: ['Kalam, next question.', 'Kalam, previous question.', 'Kalam, how much time is left?', 'Kalam, which questions are left?'],
+    ta: ['கலாம், அடுத்த கேள்வி.', 'கலாம், முந்தைய கேள்வி.', 'கலாம், எவ்வளவு நேரம்?', 'கலாம், நான் எங்க இருக்கேன்?'],
+    roman: ['Kalam, aduththa kelvi.', 'Kalam, munthaya kelvi.', 'Kalam, evvalavu neram?', 'Kalam, naan enga irukken?'],
+    en: ['Kalam, next question.', 'Kalam, previous question.', 'Kalam, how much time is left?', 'Kalam, where am I?'],
   },
   { // 3 spelling and points
     ta: ['கலாம், spell.', 'அப்புறம் எழுத்துக்கள் சொல்லுங்க.', 'கலாம், முடிஞ்சுது.', 'கலாம், புது point.'],
@@ -62,6 +62,12 @@ const wordsIn = (t) => String(t).split(/\s+/).filter(Boolean).length;
 export const helpSeconds = (group, lang) => {
   const items = [...HELP_GROUPS[group][lang], P.helpMore()[lang]];
   return items.reduce((n, t) => n + wordsIn(t) / 2.8, 0) + (items.length * HELP_GAP_MS) / 1000;
+};
+
+/** The same prompt with "Say yes or no." added (used the first time a yes/no question is asked in an exam). */
+export const withYesNo = (p) => {
+  const y = P.sayYesNo();
+  return { ta: `${p.ta} ${y.ta}`, roman: `${p.roman} ${y.roman}`, en: `${p.en} ${y.en}` };
 };
 
 export const P = {
@@ -83,6 +89,13 @@ export const P = {
   noSuchQ: () => ({ ta: 'அந்த கேள்வி இல்லை.', roman: 'Andha kelvi illai.', en: 'No such question.' }),
   firstQ: () => ({ ta: 'இதுதான் முதல் கேள்வி.', roman: 'Idhu thaan mudhal kelvi.', en: 'This is the first question.' }),
   lastQ: () => ({ ta: 'இதுதான் கடைசி கேள்வி.', roman: 'Idhu thaan kadaisi kelvi.', en: 'This is the last question.' }),
+  whereAmI: (q, nq, lines, min) => ({
+    ta: `கேள்வி ${numTa(q)}, மொத்தம் ${numTa(nq)}. ${lines ? `${numTa(lines)} வரி எழுதியிருக்கீங்க.` : 'இன்னும் எழுதல.'} ${numTa(min)} நிமிடம் இருக்கு.`,
+    roman: `Kelvi ${numRoman(q)}, mothaam ${numRoman(nq)}. ${lines ? `${numRoman(lines)} vari ezhudhirukkeenga.` : 'Innum ezhudhala.'} ${numRoman(min)} nimisham irukku.`,
+    en: `Question ${q} of ${nq}. ${lines ? `${lines} ${lines === 1 ? 'line' : 'lines'} written.` : 'Nothing written yet.'} ${min} ${min === 1 ? 'minute' : 'minutes'} left.`,
+  }),
+  rateFastest: () => ({ ta: 'இதுதான் அதிக வேகம்.', roman: 'Idhuthaan adhiga vegam.', en: 'That is the fastest.' }),
+  rateSlowest: () => ({ ta: 'இதுதான் மெதுவான வேகம்.', roman: 'Idhuthaan medhuvaana vegam.', en: 'That is the slowest.' }),
   rateSlow: () => ({ ta: 'மெதுவா படிக்கிறேன்.', roman: 'Medhuva padikkiren.', en: 'Reading slower.' }),
   rateFast: () => ({ ta: 'வேகமா படிக்கிறேன்.', roman: 'Vegama padikkiren.', en: 'Reading faster.' }),
   // Read-back of an uncertain sentence: just the sentence and a short question.
@@ -181,4 +194,101 @@ export const P = {
   paused: () => ({ ta: 'நிறுத்தி வெச்சிருக்கு.', roman: 'Niruththi vechirukku.', en: 'Paused.' }),
   resumed: () => ({ ta: 'தொடரலாம்.', roman: 'Thodaralaam.', en: 'Resumed.' }),
   micTest: () => ({ ta: 'வணக்கம். இது Kalam mic சோதனை. ஏதாவது பேசுங்க.', roman: 'Vanakkam. Idhu Kalam mic sodhanai. Edhaavadhu pesunga.', en: 'Hello. This is the Kalam microphone test. Please say something.' }),
+};
+
+// ---------------------------------------------------------------------------------------------
+// Spoken start and practice (guide.js). Everything the student hears before the exam begins.
+// ---------------------------------------------------------------------------------------------
+const same = (t) => ({ ta: t, roman: t, en: t });
+
+export const G = {
+  // Spoken with an Indian English voice, before the medium is known.
+  welcome: () => same('Vanakkam. Welcome to Kalam. Say Tamil, or say English. Or press T for Tamil, E for English.'),
+  welcomeAgain: () => same('Say Tamil, or say English. Or press T for Tamil, E for English.'),
+  langDefault: (m) => same(m === 'ta' ? 'I did not hear a choice. Using Tamil.' : 'I did not hear a choice. Using English.'),
+  offer: () => ({
+    ta: 'முதல்ல ஒரு சின்ன practice பண்ணலாமா? ஆம் அல்லது இல்லை சொல்லுங்க. Practice-க்கு P, நேரா exam-க்கு S அழுத்துங்க.',
+    roman: 'Mudhalla oru chinna practice pannalaamaa? Aam illa illai sollunga. Practice-kku P, neraa exam-kku S azhuththunga.',
+    en: 'Would you like a short practice first? Say yes or no. Or press P for practice, S to start the exam.',
+  }),
+  noHear: () => ({ ta: 'கேக்கலை. மறுபடியும் சொல்றேன்.', roman: 'Kekkalai. Marupadiyum solren.', en: 'I did not hear you. Let me say it again.' }),
+  skipStep: () => ({ ta: 'அடுத்ததுக்கு போகலாம்.', roman: 'Aduththadhukku pogalaam.', en: 'Let us move on.' }),
+  startingPractice: () => ({ ta: 'சரி, practice ஆரம்பிக்கலாம்.', roman: 'Sari, practice aarambikkalaam.', en: 'Okay, let us practice.' }),
+  starting: () => ({ ta: 'Exam ஆரம்பிக்குது.', roman: 'Exam aarambikkudhu.', en: 'Starting the exam.' }),
+  sayKalam: () => ({ ta: "முதல்ல 'கலாம்'னு சொல்லுங்க.", roman: "Mudhalla 'Kalam'-nu sollunga.", en: 'Start with the word Kalam.' }),
+
+  /** The how-to-use explanation: spoken one sentence at a time with short gaps. */
+  intro: () => [
+    { ta: 'Kalam எப்படி வேலை செய்யும்னு சொல்றேன்.', roman: 'Kalam eppadi velai seiyum-nu sollren.', en: 'Here is how Kalam works.' },
+    { ta: 'நீங்க பதில் சொல்லுங்க. நீங்க சொன்னதை அப்படியே எழுதும்.', roman: 'Neenga badhil sollunga. Neenga sonnadhai appadiye ezhudhum.', en: 'Speak your answer. Kalam writes exactly what you say.' },
+    {
+      ta: "Command கொடுக்க, 'கலாம்'னு சொல்லிட்டு command சொல்லுங்க. உதாரணம்: கலாம், என் பதில் படிங்க.",
+      roman: "Command kudukka, 'Kalam'-nu sollittu command sollunga. Udhaaranam: Kalam, en badhil padinga.",
+      en: 'To give a command, say Kalam, then the command. For example: Kalam, read my answer.',
+    },
+    {
+      ta: "இல்லைனா Space bar-ஐ பிடிச்சுக்கிட்டு command மட்டும் சொல்லுங்க. அப்போ 'கலாம்'னு சொல்ல வேண்டாம்.",
+      roman: "Illainaa Space bar-ai pidichukkittu command mattum sollunga. Appo 'Kalam'-nu solla vendaam.",
+      en: 'Or hold the Space bar and say just the command. Then you do not need to say Kalam.',
+    },
+    { ta: 'Kalam கேள்வி கேட்டா, ஆம் இல்லை சொல்லுங்க.', roman: 'Kalam kelvi kettaa, aam illai sollunga.', en: 'When Kalam asks a question, say yes or no.' },
+    { ta: "எப்போ வேணும்னாலும் 'கலாம், உதவி' சொல்லுங்க.", roman: "Eppo venumnaalum 'Kalam, udhavi' sollunga.", en: "Say 'Kalam, help' any time to hear the commands." },
+    { ta: 'இப்போ practice பண்ணலாம். இதுல நேரம் இல்லை, எதுவும் save ஆகாது.', roman: 'Ippo practice pannalaam. Idhula neram illai, edhuvum save aagaadhu.', en: 'Let us practice. Nothing here is timed or saved.' },
+  ],
+
+  s1: () => ({
+    ta: 'முதல் step. ஒரு வாக்கியம் சொல்லுங்க. உதாரணம்: Plants make food using sunlight.',
+    roman: 'Step onnu. Oru vaakkiyam sollunga. Udhaaranam: Plants make food using sunlight.',
+    en: 'Step one. Say a sentence, for example: Plants make food using sunlight.',
+  }),
+  s1ok: (t) => ({ ta: `எழுதிட்டேன்: ${t}.`, roman: `Ezhudhitten: ${t}.`, en: `Written: ${t}.` }),
+  s2: () => ({
+    ta: 'இரண்டாவது step. சொல்லுங்க: கலாம், என் பதில் படிங்க.',
+    roman: 'Step rendu. Sollunga: Kalam, en badhil padinga.',
+    en: 'Step two. Say: Kalam, read my answer.',
+  }),
+  s2ok: () => ({ ta: 'நல்லது. இது ஒரு command.', roman: 'Nalladhu. Idhu oru command.', en: 'Good. That is a command.' }),
+  s3: () => ({
+    ta: "மூன்றாவது step. Space bar-ஐ பிடிச்சுக்கிட்டு சொல்லுங்க: என் பதில் படிங்க. 'கலாம்'னு சொல்ல வேண்டாம்.",
+    roman: "Step moonu. Space bar-ai pidichukkittu sollunga: en badhil padinga. 'Kalam'-nu solla vendaam.",
+    en: 'Step three. Hold the Space bar and say: read my answer. Do not say Kalam.',
+  }),
+  s3hint: () => ({
+    ta: 'இது வேலை செய்தது, ஆனா Space bar-ஐ பிடிச்சுக்கிட்டு பேசுங்க.',
+    roman: 'Idhu velai seydhadhu, aanaa Space bar-ai pidichukkittu pesunga.',
+    en: 'That worked, but hold the Space bar while you speak.',
+  }),
+  s3ok: () => ({ ta: "நல்லது. Space இருந்தா 'கலாம்'னு சொல்ல வேண்டாம்.", roman: "Nalladhu. Space irundhaa 'Kalam'-nu solla vendaam.", en: 'Good. With Space you never need to say Kalam.' }),
+  s4: () => ({
+    ta: 'நான்காவது step. சில நேரம் நான் கேள்வி கேட்பேன். ஆம் இல்லை சொல்லுங்க. சென்னை தமிழ்நாட்டுல இருக்கா?',
+    roman: 'Step naalu. Sila neram naan kelvi ketpen. Aam illai sollunga. Chennai Tamil Nadu-la irukkaa?',
+    en: 'Step four. Sometimes I ask a question. Say yes or no. Is Chennai in Tamil Nadu?',
+  }),
+  s4ok: () => ({ ta: 'நல்லது.', roman: 'Nalladhu.', en: 'Good.' }),
+  s5: () => ({
+    ta: 'ஐந்தாவது step. சொல்லுங்க: கலாம், இந்த வரி delete பண்ணுங்க.',
+    roman: 'Step anju. Sollunga: Kalam, indha vari delete pannunga.',
+    en: 'Step five. Say: Kalam, delete this line.',
+  }),
+  s5undo: () => ({
+    ta: 'இப்போ undo பண்ணுங்க. சொல்லுங்க: கலாம், undo.',
+    roman: 'Ippo undo pannunga. Sollunga: Kalam, undo.',
+    en: 'Now take it back. Say: Kalam, undo.',
+  }),
+  s5back: () => ({ ta: 'உங்க வரி திரும்பி வந்துடுச்சு.', roman: 'Ungal vari thirumbi vandhuduchu.', en: 'Your line is back.' }),
+  s6: () => ({
+    ta: 'ஆறாவது step. என் பேச்சு வேகத்தை மாத்த சொல்லுங்க: கலாம், வேகமா. இல்லைனா: கலாம், மெல்ல. உங்க தேர்வை நினைவுல வச்சுக்குவேன்.',
+    roman: 'Step aaru. En pechu vegathai maatha sollunga: Kalam, vegama. Illainaa: Kalam, mella. Ungal thervai ninaivula vachukkuven.',
+    en: 'Step six. To change how fast I speak, say: Kalam, faster. Or: Kalam, slower. I will remember your choice.',
+  }),
+  s7: () => ({
+    ta: 'ஏழாவது step. சொல்லுங்க: கலாம், நான் எங்க இருக்கேன்?',
+    roman: 'Step ezhu. Sollunga: Kalam, naan enga irukken?',
+    en: 'Step seven. Say: Kalam, where am I?',
+  }),
+  ready: () => ({
+    ta: 'Practice முடிஞ்சுது. இதுல எதுவும் உங்க exam-ல சேராது. Exam ஆரம்பிக்கலாமா? ஆம்னா ஆரம்பிக்கும், இல்லைனா மறுபடியும் practice. இல்லை S அழுத்துங்க.',
+    roman: 'Practice mudinjudhu. Idhula edhuvum ungal exam-la seraadhu. Exam aarambikkalaamaa? Aam-naa aarambikkum, illainaa marupadiyum practice. Illa S azhuththunga.',
+    en: 'Practice is finished. Nothing from it goes into your exam. Are you ready to start the exam? Say yes to start, or no to practice again. Or press S to start.',
+  }),
 };

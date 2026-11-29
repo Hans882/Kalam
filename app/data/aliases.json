@@ -13,6 +13,7 @@
     "SUBMIT": ["submit", "summit", "sabmit", "சப்மிட்", "சப்மிட் பண்ணுங்க", "சமிட்", "சம்மிட்"],
     "SPELL": ["spell", "spel", "spale", "ஸ்பெல்", "ஸ்பெல் பண்ணுங்க", "ஸ்பெல்லிங்"],
     "SPELL_END": ["done", "dun", "don", "finished", "முடிஞ்சுது", "டன்", "டன்ன்", "ஃபினிஷ்", "பினிஷ்"],
+    "WHERE_AM_I": ["where am i", "wheremi", "wear am i", "where i am", "status", "naan enga irukken", "nan enga irukken", "enga irukken", "நான் எங்க இருக்கேன்", "நான் எங்கே இருக்கேன்", "எங்க இருக்கேன்", "நான் எங்க", "வேர் ஆம் ஐ", "வேர் அம் ஐ"],
     "TIME_LEFT": ["time", "timeleft", "டைம்", "டைம் லெஃப்ட்", "எவ்வளவு டைம்"],
     "NEW_POINT": ["newpoint", "pudhupoint", "நியூ பாயிண்ட்", "நியு பாயிண்ட்", "புது பாயிண்ட்", "நியூ லைன்"]
   },

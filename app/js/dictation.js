@@ -3,7 +3,7 @@
 import { interpretUtterance, parseYesNo, parseSpelling, isSpellingLike, tokens, normalize, isWakeOnly } from './commands.js';
 import { findFlags } from './glossary.js';
 import { addLine, findLine, pushUndo, replaceWord, addHistory, currentLine, answer, deleteCurrentLine, lowConfThreshold, confirmLevel } from './state.js';
-import { P } from './prompts.js';
+import { P, withYesNo } from './prompts.js';
 import * as sounds from './sounds.js';
 
 const COMMIT_PAUSE_MS = 2000;
@@ -18,6 +18,14 @@ const round2 = (n) => Math.round((n || 0) * 100) / 100;
  *        heard?(entry), commandWindowOpen?(), closeCommandWindow?() }
  * (the two optional timings exist so tests do not have to wait 2 s / 8 s; the pause length otherwise comes from the exam)
  */
+/** One-time explanations already given in this exam (older saved exams may lack the object). */
+function toldOf(exam) {
+  if (!exam) return null;
+  const t = exam.told || (exam.told = {});
+  for (const k of ['spellOption', 'spellHow', 'yesNo']) if (!(k in t)) t[k] = false;
+  return t;
+}
+
 export function createDictation(ctx) {
   let buffer = [];
   let commitTimer = null;
@@ -27,6 +35,13 @@ export function createDictation(ctx) {
   // ---------- yes / no ----------
   /** Ask a yes/no question. kind: 'destructive' | 'flag'. Resolves { answer: yes|no|timeout|cancel|spell, letters? }. */
   function ask(prompt, kind = 'destructive') {
+    // The first yes/no question of an exam says how to answer ("Say yes or no."). A flagged-word question explains
+    // its own options (confirmWordFirst), so it only marks this as told. The retry after a silence repeats the full prompt.
+    const told = toldOf(ctx.exam());
+    if (told && !told.yesNo) {
+      told.yesNo = true;
+      if (kind !== 'flag') prompt = withYesNo(prompt);
+    }
     return new Promise((resolve) => {
       if (pending) finishAsk({ answer: 'cancel' });
       const p = { prompt, kind, resolve, tries: 0, timer: null };
@@ -163,7 +178,7 @@ export function createDictation(ctx) {
     const lowConf = minConf > 0 && minConf < lowConfThreshold(exam);
     const line = addLine(exam, text, { lowConf, confidence: round2(minConf) });
     line.flags = findFlags(text, ctx.glossaryIndex).map((f) => ({ word: f.word, suggestion: f.suggestion, status: 'pending' }));
-    sounds.click();
+    sounds.saved();
     ctx.log(`Saved line ${answer(exam).cursor + 1}: "${text}"${line.lowConf ? ` (low confidence ${line.confidence})` : ''}`);
     line.flags.forEach((f) => ctx.log(`Flagged: ${f.word} → ${f.suggestion}?`));
     ctx.changed();
@@ -255,7 +270,7 @@ export function createDictation(ctx) {
       if (!flag) return;
       const lineNo = found.i + 1;
       // The spelling option is explained the first time only; after that the question is just the word.
-      const told = (exam.told = exam.told || { spellOption: false, spellHow: false });
+      const told = toldOf(exam);
       const first = !told.spellOption;
       told.spellOption = true;
       const r = await ask(first ? P.confirmWordFirst(flag.suggestion) : P.confirmWord(flag.suggestion), 'flag');
@@ -297,7 +312,7 @@ export function createDictation(ctx) {
       ctx.log(`Spelling mode${target.word ? ` for "${target.word}"` : ''}`);
       ctx.render();
       const exam = ctx.exam();
-      const told = (exam.told = exam.told || { spellOption: false, spellHow: false });
+      const told = toldOf(exam);
       ctx.say(told.spellHow ? P.spellPrompt() : P.spellStart()); // how it works is said once per exam
       told.spellHow = true;
     });

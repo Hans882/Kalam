@@ -35,7 +35,7 @@ export function createRecognizer({ lang, local = false, onResult, onFailure = ()
     rec = new SR();
     rec.continuous = true;
     rec.interimResults = true;
-    rec.maxAlternatives = 3;
+    rec.maxAlternatives = 5; // Kalam tries every alternative when looking for a command
     rec.lang = currentLang;
     if (local) rec.processLocally = true;
     rec.onresult = (e) => {

@@ -36,7 +36,7 @@ export const tests = [
     const t = rig();
     await t.dict.onFinal('plants make food using sunlight', 0.5, alts('plants make food using sunlight'));
     await wait(40);
-    assert.ok(t.said.some((s) => s === 'Plants make food using sunlight. Correct?'), t.said.join(' | '));
+    assert.ok(t.said.some((s) => s === 'Plants make food using sunlight. Correct? Say yes or no.'), t.said.join(' | '));
     assert.equal(t.dict.isAsking, true);
     await t.dict.onFinal('yes', 0.9);
     await wait(10);

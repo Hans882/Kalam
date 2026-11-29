@@ -43,6 +43,14 @@
           </div>
         </section>
 
+        <section id="guide-box" class="card guide" aria-labelledby="guide-h">
+          <h2 id="guide-h">Voice start <span class="muted small">for the student</span></h2>
+          <p>Press <kbd>Enter</kbd>. Kalam speaks and listens: choose the language, hear how to use Kalam, practise if you like, and the exam begins. No screen needed.</p>
+          <button id="btn-guided" class="btn big" autofocus>Press Enter to begin</button>
+          <p id="guide-caption" class="guide-caption" aria-live="off"></p>
+          <p class="muted small">Invigilator: type the student's name below (optional), allow the microphone once, then hand over. Or use "Start exam now" to skip the voice start.</p>
+        </section>
+
         <section class="card steps">
           <div class="step">
             <span class="step-no">1</span>
@@ -77,8 +85,14 @@
             <span class="step-no">3</span>
             <div class="step-body">
               <h2>Start the exam</h2>
-              <button id="btn-start" class="btn big">Start exam</button>
-              <p class="muted small">After Start, the student does not need the screen.</p>
+              <label class="field recmode">Speech recognition
+                <select id="in-recmode">
+                  <option value="auto" selected>Automatic — on this computer if possible</option>
+                  <option value="online">Online — Chrome's speech service (usually more accurate)</option>
+                </select>
+              </label>
+              <button id="btn-start" class="btn big secondary">Start exam now</button>
+              <p class="muted small">Skips the spoken start. After this the student does not need the screen.</p>
               <details class="more">
                 <summary>More options</summary>
                 <div class="opt-row">

@@ -7,13 +7,14 @@ import { tests as reportTests } from './report.test.js';
 import { tests as dictationTests } from './dictation.test.js';
 import { tests as fixesTests } from './fixes.test.js';
 import { tests as tamilScriptTests } from './tamil-script.test.js';
+import { tests as v7Tests } from './v7.test.js';
 
 // The same aliases file the app loads at boot.
 setAliases(JSON.parse(readFileSync(new URL('../app/data/aliases.json', import.meta.url), 'utf8')));
 
 let pass = 0;
 let fail = 0;
-for (const [name, fn] of [...commandTests, ...glossaryTests, ...reportTests, ...dictationTests, ...fixesTests, ...tamilScriptTests]) {
+for (const [name, fn] of [...commandTests, ...glossaryTests, ...reportTests, ...dictationTests, ...fixesTests, ...tamilScriptTests, ...v7Tests]) {
   try {
     await fn();
     pass++;

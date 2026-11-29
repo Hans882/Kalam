@@ -280,3 +280,15 @@ dialog::backdrop { background: rgba(20, 33, 61, 0.55); }
 .dev-heard { width: 100%; font-size: 0.8rem; border-collapse: collapse; margin: 8px 0; }
 .dev-heard th, .dev-heard td { text-align: left; padding: 3px 6px; border-bottom: 1px solid #ddd; vertical-align: top; }
 .dev-heard tr.nomatch td { background: #fde8e8; }
+
+.field.recmode { display: flex; flex-direction: column; gap: 6px; font-weight: 700; font-size: 0.85rem; margin-top: 10px; }
+.field.recmode select { font: inherit; font-weight: 400; font-size: 0.9rem; width: 100%; padding: 10px 12px; border-radius: 10px; border: 2px solid var(--line, #cfd5e6); background: #fff; }
+
+/* Spoken start (voice-first entry for the student) */
+.card.guide { border: 2px solid var(--brand); background: var(--brand-soft); margin-bottom: 18px; }
+.card.guide h2 { margin: 0 0 6px; font-size: 1.25rem; }
+.card.guide p { margin: 0 0 10px; }
+.card.guide .btn.big { font-size: 1.4rem; padding: 18px 24px; }
+.card.guide.running .btn.big { opacity: 0.6; }
+kbd { font: inherit; font-weight: 700; padding: 1px 8px; border: 1px solid var(--brand); border-bottom-width: 3px; border-radius: 6px; background: #fff; }
+.guide-caption { min-height: 2.6em; font-size: 1.25rem; font-weight: 600; color: var(--brand-dark); }
