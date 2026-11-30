@@ -52,4 +52,3 @@ Run this on the machine you will use for the demo, in desktop Google Chrome, on 
 | Switch to Edge or Firefox | Edge shows a warning but works; Firefox shows the unsupported message and the typed demo link |
 | `docker compose up` from a clean clone, on another computer | App opens on http://localhost:8080 |
 
-Before you submit: repository is public, README start instructions work from a fresh clone, YouTube video is public or unlisted, the pitch deck is a PDF under 10 MB, every link opens in a private window.

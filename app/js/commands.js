@@ -186,10 +186,26 @@ const INSTEAD = ['பதிலா', 'பதிலாக', 'badhila', 'bathila', 
 const DATIVE = ['க்கு', 'கு', 'kku', 'ku', 'ukku', 'uku'];
 const PUT = /^(போடு|போட்டு|வை|எழுது|podu|pottu|vai|ezhudh|ezhuth|put|write|pannu|பண்ணு)/;
 
+// Chrome often hears "replace" as replaced / replays / "re place"; accept those when the sentence is clearly "X with Y".
+const REPLACE_VERBS = new Set(['replace', 'replaced', 'replaces', 'replacing', 'replays', 'replase', 'replice', 'replac', 'place', 'replay', 'reply', 'replies']);
+const WEAK_VERBS = new Set(['place', 'replay', 'reply', 'replies']); // real words too: only a replace when the sentence has "with / by"
+const SEP_WITH = '(?:with|wit|wid|weth|by)';
+const SEP_TO = '(?:to|into|for)';
+const cleanSpan = (t) => t.replace(/^(?:the )?words? /, '').replace(/ (?:in|on) (?:the |this |that )?(?:last |current )?(?:line|sentence|answer|point)$/, '').trim();
+
 function parseReplace(toks) {
-  const s = toks.join(' ');
-  let m = s.match(/^replace (.+?) (?:with|by) (.+)$/);
-  if (m) return { x: m[1], y: m[2] };
+  let t = toks.slice();
+  // Chrome often writes the verb as two words: "re place", "where place", "were place", "rip place" ("where" would otherwise read as WHERE_AM_I).
+  if (t.length > 3 && /^(re|ree|ri|rip|ripe|rey|rp|where|were|wear|we|are)$/.test(t[0]) && /^(place|plays|lace)$/.test(t[1]) && t.some((w, i) => i > 1 && /^(with|wit|wid|weth|by|to|into|for)$/.test(w))) t = ['replace', ...t.slice(2)];
+  else if (t[0] === 're' && t[1] === 'place') t = ['replace', ...t.slice(2)];
+  else if (REPLACE_VERBS.has(t[0]) && (!WEAK_VERBS.has(t[0]) || t.some((w, i) => i > 1 && /^(with|wit|wid|weth|by)$/.test(w)))) t[0] = 'replace';
+  const s = t.join(' ');
+  let m = s.match(new RegExp(`^replace (.+?) ${SEP_WITH} (.+)$`)) || s.match(new RegExp(`^(?:replace|change|correct|edit) (.+?) ${SEP_TO} (.+)$`)) || s.match(new RegExp(`^(?:change|correct|edit) (.+?) ${SEP_WITH} (.+)$`));
+  if (m) {
+    const x = cleanSpan(m[1]);
+    const y = cleanSpan(m[2]);
+    if (x && y) return { x, y };
+  }
   m = s.match(/^instead of (.+?) (?:put|write|say) (.+)$/);
   if (m) return { x: m[1], y: m[2] };
   m = s.match(/^(?:put |write )?(.+?) instead of (.+)$/);
@@ -197,6 +213,7 @@ function parseReplace(toks) {
   const i = toks.findIndex((t) => INSTEAD.includes(t));
   if (i > 0) {
     let xs = toks.slice(0, i);
+    if (xs.length > 1 && REPLACE_VERBS.has(xs[0]) && xs[0] !== 'place') xs = xs.slice(1);
     let ys = toks.slice(i + 1);
     if (xs.length > 1 && DATIVE.includes(xs[xs.length - 1])) xs = xs.slice(0, -1);
     xs[xs.length - 1] = xs[xs.length - 1].replace(/க்கு$/, '');
@@ -302,6 +319,9 @@ export function parseCommand(rest, opts = {}) {
   while (b > a && ['please', 'pannunga', 'பண்ணுங்க'].includes(raw[b - 1])) b--;
   const rep = parseReplace(raw.slice(a, b));
   if (rep) return { intent: 'REPLACE', ...rep };
+  // "replace" said without a complete "X with Y": do not guess another command from the rest of the words.
+  if (/^(replace|replaced|replaces)$/.test(raw[a])) return { intent: 'UNKNOWN' };
+  if (/^(re|ree|ri|rip|ripe|rey|rp|where|were|wear|we|are)$/.test(raw[a]) && /^(place|plays|lace)$/.test(raw[a + 1] || '')) return { intent: 'UNKNOWN' }; // "where place" = replace, not WHERE_AM_I
   const toks = prepare(raw);
   if (!toks.length) return { intent: 'UNKNOWN' };
   const al = aliasCommand(toks, opts);

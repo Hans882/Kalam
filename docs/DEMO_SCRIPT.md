@@ -14,6 +14,6 @@ Practise twice first. The **practice mode** is too long for this video (about tw
 | 2:45 to 3:00 | The point | "Kalam never writes or improves the answer. The student hears it, confirms it, and owns it. No API keys, no cost." |
 
 Tips
-- Keep the screen visible, but say what is happening, because judges may only follow the audio.
+- Keep the screen visible, but say what is happening, because some viewers may only follow the audio.
 - If the recogniser mishears a command, say it again; do not cut the take. A real recovery is a good demo.
 - Show the GitHub repo URL and the live link (if you have one) on the last frame.

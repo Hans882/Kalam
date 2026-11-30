@@ -151,21 +151,26 @@ async function boot() {
   if (DEV) setupDev();
 }
 
+// Paste the YouTube demo link here (leave empty to hide it from the browser notice).
+const DEMO_VIDEO = '';
+
 function browserCheck() {
   const ua = navigator.userAgent;
   const chrome = !!window.chrome && /Chrome\//.test(ua) && !/Edg\/|OPR\/|SamsungBrowser|YaBrowser/.test(ua) && !/Mobile|Android/.test(ua) && !navigator.brave;
+  const edge = /Edg\//.test(ua) && !/Mobile|Android/.test(ua);
   const supported = recognitionSupported() && !!window.speechSynthesis;
   if (chrome && supported) return;
   const w = $('browser-warning');
   w.hidden = false;
-  if (!supported) {
-    // Nothing can be spoken or recognised here: say so, and offer the typed demo mode so the flow can still be tried.
-    w.innerHTML = 'This browser has no Web Speech API, so Kalam cannot listen or speak here. Open it in desktop Google Chrome, or '
-      + '<a href="?dev=1">try the typed demo mode</a> (type what the student would say).';
-    if (!DEV) $('btn-start').disabled = true;
+  const demo = DEMO_VIDEO ? `<a href="${DEMO_VIDEO}" target="_blank" rel="noopener">Watch the demo video</a> or ` : '';
+  const typed = `<a href="?dev=1&minutes=5">${DEMO_VIDEO ? 'try' : 'Try'} typed mode</a> (type what the student would say; it runs the same dictation and commands)`;
+  if (!supported || !edge) {
+    // Safari, Firefox, Brave, phones: voice is missing or unreliable. Say so first, then offer what does work.
+    w.innerHTML = '<strong>Kalam is a voice product and needs desktop Google Chrome (or Edge).</strong> '
+      + `In this browser voice may not work. ${demo}${typed}.`;
+    if (!supported && !DEV) $('btn-start').disabled = true;
   } else {
-    // Edge, Opera, Brave etc. expose the same API; let the user try, but be honest that Chrome is what we test.
-    w.textContent = 'Kalam is built and tested on desktop Google Chrome. This browser may work, but speech recognition can fail here.';
+    w.textContent = 'Kalam is built and tested on desktop Google Chrome. Edge uses the same speech engine and usually works, but Chrome is what we test.';
   }
 }
 
@@ -715,15 +720,29 @@ async function deleteLine() {
 async function replace(x, y) {
   const l = currentLine(exam);
   if (!l) return say(P.noLine());
-  const span = findSpan(l.text, x);
+  // The current line first; if the word is not there, the nearest other line of this answer that has it
+  // (the student may have moved the cursor, or be fixing an earlier line).
+  let target = l;
+  let span = findSpan(l.text, x);
+  if (!span) {
+    const a = answer(exam);
+    const order = [];
+    for (let k = 1; k < a.lines.length; k++) { if (a.cursor - k >= 0) order.push(a.cursor - k); if (a.cursor + k < a.lines.length) order.push(a.cursor + k); }
+    for (const i of order) {
+      const sp = findSpan(a.lines[i].text, x);
+      if (sp) { target = a.lines[i]; span = sp; break; }
+    }
+  }
   if (!span) return say(P.replaceNotFound(x));
   const r = await dict.ask(P.replaceConfirm(span.matched, y), 'destructive');
   if (r.answer !== 'yes') return r.answer === 'cancel' ? null : say(P.cancelled());
-  const f = findLine(exam, l.id);
+  const f = findLine(exam, target.id);
   const s2 = f && findSpan(f.line.text, x);
   if (!s2) return say(P.replaceNotFound(x));
   pushUndo(exam, 'replace');
   f.line.text = f.line.text.slice(0, s2.start) + y + f.line.text.slice(s2.end);
+  exam.q = f.q;
+  answer(exam).cursor = f.i;
   pruneFlags(f.line);
   addHistory(exam, { line: f.i + 1, heard: s2.matched, suggestion: y, outcome: 'replaced' });
   changed();
