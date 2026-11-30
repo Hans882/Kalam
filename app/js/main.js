@@ -152,7 +152,7 @@ async function boot() {
 }
 
 // Paste the YouTube demo link here (leave empty to hide it from the browser notice).
-const DEMO_VIDEO = '';
+const DEMO_VIDEO = 'https://www.youtube.com/watch?v=_G050ObF0zA';
 
 function browserCheck() {
   const ua = navigator.userAgent;
