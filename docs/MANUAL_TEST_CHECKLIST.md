@@ -52,3 +52,29 @@ Run this on the machine you will use for the demo, in desktop Google Chrome, on 
 | Switch to Edge or Firefox | Edge shows a warning but works; Firefox shows the unsupported message and the typed demo link |
 | `docker compose up` from a clean clone, on another computer | App opens on http://localhost:8080 |
 
+## Finale features
+
+| Test | Expected |
+|---|---|
+| Exam paper panel: paste the text format, Check paper | Preview with sections, marks, options, parts and "N questions, M marks"; a bad line is listed with its line number |
+| Read through once | Each question read aloud with marks, options and both parts |
+| Question 1 (MCQ): say "ohm", then "yes" | "C, ohm. Correct?"; writes "(c) ohm". Saying a sentence instead: "Say A, B, C or D." |
+| "Kalam, question 34", "Kalam, I'm answering 34 b" | Reads 5 marks, both parts and the hint; tab shows "Q34 (b)" |
+| Answer both 34 a and 34 b, then submit | "34 A and B both answered. Count A? No counts B." |
+| "Kalam, how many marks?" / "how many words?" / "total marks?" | Facts only, e.g. "62 words, 4 lines." Never "too short" or advice |
+| Soundcheck Passport | Seven checks with ✅ / ⚠️ / ❌ and a fix each; the meter moves when you speak; "Ready: 7 of 7" or what to fix |
+| Passport without headphones (speakers loud) | Echo check warns "use headphones" |
+| "Kalam, formula", "V equals I into R", "yes" | "V equals I times R. Correct?", then the line V = I × R |
+| Formula in Tamil: "V சமம் I பெருக்கல் R" | Same result |
+| Dictate "the voltage is to volts" | "The number 2?"; yes changes it to "2 volts" |
+| Careful mode: "their answer is here" | "Written 'their'. Keep it?"; no starts spelling |
+| "Kalam, new paragraph", then a sentence | The line shows ¶; the PDF has a gap before it |
+| "Kalam, rough work", dictate, "Kalam, read rough work", "Kalam, back to answer" | Pill shows Rough work; the dashed panel fills; PDF prints "Rough work (not for marking)" |
+| Mumble a sentence (low confidence), do not answer the read-back, then "Kalam, review" | "1 line needs checking. Start?" then the line, the reason and "Keep, spell, or delete?"; also works with the on-screen buttons |
+| Submit with an unchecked line | "1 line unchecked. Review now?" before the submit questions |
+| Submit | Done screen shows a big code like 4F2A-91C7; Kalam reads it character by character |
+| verify.html: drop the history JSON | ✅ Matches + the same code; edit one answer in the JSON and drop it again: ❌ Changed |
+| Scribe Check: choose "Scribe writes, Kalam checks"; student says a sentence, scribe types it with one word different | "You said 'X'. Written 'Y'. Keep yours?"; the difference is highlighted in the scribe panel |
+| Scribe types before the student speaks | The line waits and is compared once she says it |
+| Reload during rough work / scribe check | Resume returns to the answer (not rough work); scribe lines and unmatched sentences are kept |
+

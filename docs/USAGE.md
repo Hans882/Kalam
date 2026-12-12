@@ -109,6 +109,13 @@ Each command is matched by keywords in Tamil script, romanised Tamil or English.
 | Next / previous question | கலாம், அடுத்த கேள்வி / முந்தைய கேள்வி | Kalam, next / previous question (an either/or is one question) |
 | Time left | கலாம், இன்னும் எவ்வளவு நேரம்? | Kalam, how much time is left? |
 | Unanswered questions | கலாம், எந்த கேள்வி பாக்கி? | Kalam, which questions are left? → *"Question 15, 2 marks, is empty."* |
+| **Marks** (facts only) | கலாம், எத்தனை மார்க்? · *Kalam, ethanai mark* | Kalam, how many marks? → *"Question 34 is 5 marks."* · Kalam, marks for question 14 |
+| **Word count** (facts only) | கலாம், எத்தனை வார்த்தை? · *Kalam, ethanai vaarthai* | Kalam, how many words? → *"62 words, 4 lines."* |
+| **Total marks** | கலாம், மொத்த மார்க்? · *Kalam, mottha mark* | Kalam, total marks? → *"6 questions, 12 marks. 4 answered."* |
+| **Review Room** | கலாம், சரிபார் · *Kalam, saripaar* | Kalam, review · Kalam, check my answers · Kalam, stop review |
+| **Formula** | கலாம், சூத்திரம் · *Kalam, soothiram* | Kalam, formula, then say it: *"V equals I into R"* |
+| **New paragraph** | கலாம், புது paragraph · புது பத்தி | Kalam, new paragraph |
+| **Rough work** | கலாம், rough வேலை · கலாம், பதிலுக்கு போ | Kalam, rough work · Kalam, back to answer · Kalam, read rough work |
 | Read my answer / all answers | கலாம், என் பதில் படிங்க / எல்லா பதிலையும் படிங்க | Kalam, read my answer / read all answers |
 | Stop reading (makes that line current) | கலாம், நில்லுங்க | Kalam, stop |
 | Help | கலாம், உதவி | Kalam, help (see below) |
@@ -153,6 +160,49 @@ In `?dev=1` the dev panel lists every transcript, the recogniser's alternatives 
 **Spelling mode:** "C H L O R O", "C for cat", "capital C", "double L". Say "Kalam, undo" to remove the last letter and "Kalam, done" to finish. Kalam reads the letters back, then the whole word, and asks if it is correct.
 
 **A misheard command** (a sentence that *starts* with the wake word but matches nothing, in any alternative) gets a double beep, *"Did not understand. Say 'Kalam, help'."* and *"Write it?"*. That way a student can still write about Dr. A.P.J. Abdul Kalam.
+
+## Scribe Check mode
+
+For exams where a human scribe still writes. On the setup screen choose **Scribe writes, Kalam checks**.
+
+1. The student speaks as usual. Her recognised sentences appear under **Student said** (they are not written as the answer).
+2. The scribe types each sentence in the purple box and presses **Enter** (Shift+Enter for a new line in the box). The scribe's text is the answer line.
+3. Kalam matches the scribe's line to the oldest unmatched sentence(s): one line may cover one or two sentences. A sentence at the front that matches nothing (background talk) is skipped and reported as "not written"; if the recogniser was confident about it, Kalam asks *"You said '…'. Not written. Add it?"*. A line typed before the student finished waits and is matched when she does.
+4. Both are normalised (lowercase, no punctuation, number words as digits, English and Tamil glossary terms and known mishearings equal) and compared word by word. Every difference is one question: *"You said 'mitochondria'. Written 'mitochondrion'. Keep yours?"* (yes = her words, no = the scribe's), *"You said 'not'. Not written. Add it?"*, *"'their' written, not said. Remove it?"*. The difference is highlighted for the scribe.
+5. If the recogniser's confidence for her sentence was below 0.5, nothing is flagged: the report says "recognition unsure".
+6. The report has a **Scribe check** section: every compared line, every difference and what she chose ("42 lines checked, 3 differences, 3 resolved by the student").
+
+## Review Room
+
+Every answer line has a status, saved with the answer: **confirmed** (she said yes, spelled it, chose it), **needs check** (recogniser unsure, glossary word not confirmed, homophone not answered, scribe difference not decided), **spelled**, **corrected** (changed by her command) or **plain**. Each line also keeps its events (dictated, flagged, spelled, confirmed, replaced).
+
+*"Kalam, review"* counts the lines that need checking (*"Three lines need checking. Start?"*), then for each one, in paper order: the question number, the line, why it was flagged in a few words (*"chlorophyll unsure"*), and *"Keep, spell, or delete?"*. Keep marks it confirmed; spell starts spelling mode for the flagged word; delete asks first. *"Kalam, next"* skips, *"Kalam, stop review"* leaves. The **Keep / Spell / Delete / Next / Stop review** buttons on screen do the same from the keyboard. At submit, if lines still need checking, Kalam offers the Review Room first (*"Two lines unchecked. Review now?"*); anything left is listed in the report.
+
+## Soundcheck Passport
+
+On the setup screen, **Soundcheck Passport** runs seven checks in about a minute, each with pass, warning or fail and a one-line fix: browser, microphone (level meter; fails if silent for 5 seconds), speaker (Kalam speaks, the invigilator presses Yes / No), voice (Tamil or Indian voice installed), recognition mode (on-device or online, with the approval step), echo (Kalam speaks while listening; if its own words come back: "use headphones"), and a test dictation (the student says a sentence, Kalam reads back what it heard). The summary (*"Ready: 7 of 7 checks passed"*) is saved with its time and printed in the report. It never blocks the exam: starting with a failed check is allowed and recorded.
+
+## Formulas by voice
+
+*"Kalam, formula"* (*"கலாம், சூத்திரம்"*): the next thing she says is read as a formula; normal dictation is never converted. Words: equals / is equal to / சமம் → `=`; plus / கூட்டல் → `+`; minus / கழித்தல் → `−`; into / times / multiplied by / பெருக்கல் → `×`; by / divided by / over / வகுத்தல் → `/`; squared → `²`; cubed → `³`; to the power n → `ⁿ`; square root of → `√`; open / close bracket; rho, theta, lambda … → Greek letters; *capital V* → `V`. Kalam reads it back in words (*"V equals I times R. Correct?"*); yes writes `V = I × R` as its own line, no lets her say it again. Examples: *"x squared plus 2 x plus 1"* → `x² + 2x + 1`; *"square root of b squared minus 4 a c"* → `√(b² − 4ac)`. The spoken words and the result are in the history.
+
+## Trained-scribe habits
+
+- **"to" near a number or unit** (*"to 5 volts"*, *"too amperes"*): *"The number 2?"* Yes writes 2.
+- **Careful mode**: any of to/two/too, there/their/they're, write/right, no/know, hear/here, new/knew, weather/whether, piece/peace, sun/son, sea/see: *"Written 'their'. Keep it?"*; no starts spelling. Unknown capitalised words (names) are offered for spelling once.
+- Never more than one such question per sentence. *"Kalam, new paragraph"* starts a new paragraph (shown with ¶ and spaced in the PDF).
+
+## Rough work
+
+*"Kalam, rough work"* sends dictation to a scratchpad for the current question (status pill: **Rough work**); *"Kalam, back to answer"* returns; *"Kalam, read rough work"* reads it. Undo and delete work inside it. Moving to another question or submitting closes it. The PDF prints it after the answer under **Rough work (not for marking)**, and the fingerprint covers it.
+
+## Fingerprint and verify page
+
+At submit Kalam writes the result as canonical JSON (paper, student, medium, start and end time, and for each question in paper order: number, chosen part, MCQ option, answer lines, rough work; keys sorted, no extra whitespace) and hashes it with SHA-256 (`crypto.subtle`). The full hash is in the history JSON and the PDF; the short code (first 8 characters, e.g. `4F2A-91C7`) is read aloud character by character and shown large on the Done screen: *"Invigilator: write this code on the attendance sheet."* On **verify.html**, drop the history JSON: ✅ *"Matches: 4F2A-91C7"* or ❌ *"Changed: this file does not match its fingerprint"*, and type the handwritten code to compare.
+
+## Textbook glossary
+
+`app/data/book-glossary.json` holds the 102 glossary terms of the Tamil Nadu Class 10 Science textbook (2024, pages 350–351) with the book's own Tamil terms. They are merged into the science-term check at load time; ordinary words in the book's list (crop, response …) are kept for reference but never flagged.
 
 ## Output
 

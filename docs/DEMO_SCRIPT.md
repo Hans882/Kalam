@@ -13,6 +13,19 @@ Practise twice first. The **practice mode** is too long for this video (about tw
 | 2:20 to 2:45 | Submit and export | "Kalam, submit", "yes". Open the PDF: show the answer, then the verification report page. Open the JSON briefly. |
 | 2:45 to 3:00 | The point | "Kalam never writes or improves the answer. The student hears it, confirms it, and owns it. No API keys, no cost." |
 
+## Finale (live, about 4 minutes)
+
+| Time | Show | Say / do |
+|---|---|---|
+| 0:00 | Setup: **Soundcheck Passport** | Run it. "In one minute the invigilator knows the mic, speaker, voice and echo are fine. The result goes into the report." |
+| 0:40 | Real paper | Exam paper panel: paste a section of a real TN SSLC paper, Check paper, show the preview and "N questions, M marks". |
+| 1:10 | MCQ and either/or | "Kalam, option c" ("C, ohm. Correct?" "yes"). "Kalam, question 34" then "Kalam, I'm answering 34 b". |
+| 1:40 | Formula | "Kalam, formula", "V equals I into R", "yes": V = I × R. |
+| 2:00 | Review Room | Mumble one sentence, ignore the read-back, then "Kalam, review": "Keep, spell, or delete?" |
+| 2:30 | **Scribe Check** (headline) | Second exam in "Scribe writes, Kalam checks". A mentor types as scribe and changes one word on purpose. Kalam: "You said 'mitochondria'. Written 'mitochondrion'. Keep yours?" |
+| 3:15 | Submit and verify | Code read aloud and shown large. Open verify.html, drop the JSON: ✅. Edit one word in the JSON: ❌ Changed. |
+| 3:45 | The point | "The student no longer depends on a scribe's understanding, and anyone can prove the script was not changed." |
+
 Tips
 - Keep the screen visible, but say what is happening, because some viewers may only follow the audio.
 - If the recogniser mishears a command, say it again; do not cut the take. A real recovery is a good demo.
