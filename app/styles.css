@@ -318,3 +318,13 @@ kbd { font: inherit; font-weight: 700; padding: 1px 8px; border: 1px solid var(-
 .voice-row { display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; }
 .voice-row .field { display: flex; flex-direction: column; gap: 6px; font-weight: 700; font-size: 0.85rem; flex: 1; min-width: 220px; }
 .voice-row select { font: inherit; font-weight: 400; font-size: 0.9rem; width: 100%; padding: 10px 12px; border-radius: 10px; border: 2px solid var(--line); background: #fff; }
+.script p.para { margin-top: 8pt; }
+.script p.formula { font-family: "Cambria Math", "Segoe UI Symbol", serif; }
+.script .rough { margin: 6pt 0 0 12pt; padding: 4pt 8pt; border-left: 2px dashed #999; color: #333; }
+.script .rough h4 { font-size: 10pt; margin: 0 0 2pt; color: #555; }
+.script .fp { font-size: 9.5pt; color: #333; word-break: break-all; }
+.code-box { background: var(--ink); color: #fff; border-radius: 16px; padding: 18px 20px; margin: 0 0 18px; }
+.code-box .code-label { display: block; font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.1em; color: #aab4d0; font-weight: 700; }
+.code-box .code { display: block; font: 800 3rem/1.2 ui-monospace, Consolas, monospace; letter-spacing: 0.08em; margin: 4px 0 8px; }
+.code-box a { color: #fff; }
+.code-box p { font-size: 0.9rem; }

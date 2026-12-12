@@ -13,7 +13,8 @@ import { createTimer, formatTime } from './timer.js';
 import { saveExam, loadExam, clearExam } from './storage.js';
 import { exportPdf, downloadHistory, pdfFileName, historyFileName } from './exporter.js';
 import * as sounds from './sounds.js';
-import { P } from './prompts.js';
+import { P, spellCode } from './prompts.js';
+import { buildResult, fingerprint } from './fingerprint.js';
 import { summarize, summaryText } from './report.js';
 
 const params = new URLSearchParams(location.search);
@@ -761,9 +762,15 @@ async function finishExam(reason) {
   dict.reset();
   speaker.stop();
   exam.remainingSec = timer.remaining;
+  exam.inRough = false; // close rough work / formula mode cleanly
+  exam.formulaMode = false;
+  exam.endedAt = Date.now();
+  // Tamper-evident fingerprint of the final answers (SHA-256 of canonical JSON, see fingerprint.js)
+  exam.result = buildResult(exam, paper);
+  try { exam.fingerprint = await fingerprint(exam.result); } catch (e) { log(`Fingerprint unavailable: ${e.message}`); exam.fingerprint = null; }
   saveExam(exam);
   renderStatus();
-  log(`Exam ended (${reason})`);
+  log(`Exam ended (${reason})${exam.fingerprint ? ` · code ${exam.fingerprint.short}` : ''}`);
   if (reason === 'time') await say(P.timeUp());
   await exportPdf(exam, paper);
   downloadHistory(exam);
@@ -772,6 +779,11 @@ async function finishExam(reason) {
   finishedExam = exam;
   const sum = summarize(exam);
   await say(P.submitted());
+  if (exam.fingerprint) {
+    $('done-code').textContent = exam.fingerprint.short;
+    $('done-code-box').hidden = false;
+    await say(P.codeIs(spellCode(exam.fingerprint.short)));
+  }
   await say(P.verifySummary(sum.confirmedByStudent, sum.review.length));
   phase = 'done';
   exitFs();
