@@ -45,6 +45,24 @@ const COMMON = new Set(['value', 'values', 'vote', 'votes', 'bolt', 'bolts', 're
  * near-miss of a science term ("reaction" is not "refraction"), unless a glossary entry lists that exact
  * spelling as a known misrecognition.
  */
+/**
+ * Add the textbook glossary (data/book-glossary.json) to the hand-made one. A term already present gets the book's
+ * Tamil forms added; a new term is added. Book entries marked `common` (crop, response …) are ordinary words and are left out.
+ */
+export function mergeGlossaries(base, book) {
+  const out = base.map((e) => ({ ...e, ta: [...(e.ta || [])], spoken: [...(e.spoken || [])] }));
+  const byEn = new Map(out.map((e) => [normWord(e.en), e]));
+  for (const t of (book && book.terms) || []) {
+    if (t.common) continue;
+    const have = byEn.get(normWord(t.en));
+    if (have) { for (const ta of t.ta || []) if (!have.ta.includes(ta)) have.ta.push(ta); continue; }
+    const e = { en: t.en.toLowerCase(), ta: [...(t.ta || [])], spoken: [], source: 'textbook' };
+    out.push(e);
+    byEn.set(normWord(t.en), e);
+  }
+  return out;
+}
+
 export function buildIndex(glossary, commonWords = []) {
   const forms = [];
   forms.common = new Set(commonWords);

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { levenshtein, similarity, buildIndex, findFlags, findSpan, findWord } from '../app/js/glossary.js';
+import { levenshtein, similarity, buildIndex, findFlags, findSpan, findWord, mergeGlossaries } from '../app/js/glossary.js';
 
 const glossary = JSON.parse(readFileSync(new URL('../app/data/glossary.json', import.meta.url), 'utf8'));
 const common = JSON.parse(readFileSync(new URL('../app/data/common-words.json', import.meta.url), 'utf8'));
@@ -66,5 +66,26 @@ export const tests = [
   ['findWord is whole-word', () => {
     assert.equal(findWord('voltage and volt', 'volt'), 12);
     assert.equal(findWord('volts', 'volt'), -1);
+  }],
+  // ---- textbook glossary (TN Class 10 Science 2024, pages 350-351) ----
+  ['textbook glossary: over 100 terms, each with the Tamil term from the book', () => {
+    const book = JSON.parse(readFileSync(new URL('../app/data/book-glossary.json', import.meta.url), 'utf8'));
+    assert.ok(book.terms.length >= 100);
+    for (const t of book.terms) assert.ok(t.en && t.ta && t.ta.length && /[஀-௿]/.test(t.ta[0]), t.en);
+  }],
+  ['merging adds new book terms, adds Tamil forms to existing ones, and skips ordinary words', () => {
+    const m = mergeGlossaries([{ en: 'stomata', ta: ['ஸ்டோமேட்டா'] }], { terms: [{ en: 'Stomata', ta: ['இலைத்துளை'] }, { en: 'Myopia', ta: ['கிட்டப்பார்வை'] }, { en: 'Crop', ta: ['தீனிப்பை'], common: true }] });
+    assert.deepEqual(m.map((e) => e.en), ['stomata', 'myopia']);
+    assert.deepEqual(m[0].ta, ['ஸ்டோமேட்டா', 'இலைத்துளை']);
+  }],
+  ['with the textbook terms: mishearings are caught, ordinary sentences are not flagged', () => {
+    const book = JSON.parse(readFileSync(new URL('../app/data/book-glossary.json', import.meta.url), 'utf8'));
+    const idx = buildIndex(mergeGlossaries(glossary, book), common);
+    const w = (s) => findFlags(s, idx).map((f) => `${f.word}->${f.suggestion}`);
+    assert.deepEqual(w('myopea is near sightedness'), ['myopea->myopia']);
+    assert.deepEqual(w('the medula oblongata controls breathing'), ['medula oblongata->medulla oblongata']);
+    assert.deepEqual(w('Light bends when it passes from one medium to another, this is called refraction'), []);
+    assert.deepEqual(w('the plant shows dormancy in winter and the stomata close'), []);
+    assert.deepEqual(w('ஒளி விலகல் என்பது முக்கியம்'), []);
   }],
 ];

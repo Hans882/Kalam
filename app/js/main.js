@@ -8,7 +8,7 @@ import { stepRate, loadRate, saveRate } from './rate.js';
 import { createRecognizer, recognitionSupported, checkOnDevice, installOnDevice } from './recognizer.js';
 import { createSpeaker } from './speaker.js';
 import { createDictation } from './dictation.js';
-import { buildIndex, findSpan, findWord } from './glossary.js';
+import { buildIndex, findSpan, findWord, mergeGlossaries } from './glossary.js';
 import { createTimer, formatTime } from './timer.js';
 import { saveExam, loadExam, clearExam } from './storage.js';
 import { exportPdf, downloadHistory, pdfFileName, historyFileName } from './exporter.js';
@@ -134,7 +134,8 @@ function banner(text) { const b = $('alert-banner'); b.textContent = text; b.hid
 
 // ---------------- setup screen ----------------
 async function boot() {
-  const [p, g, common, aliases] = await Promise.all(['paper', 'glossary', 'common-words', 'aliases'].map((n) => fetch(`data/${n}.json`).then((r) => r.json())));
+  const [p, g0, common, aliases, book] = await Promise.all(['paper', 'glossary', 'common-words', 'aliases', 'book-glossary'].map((n) => fetch(`data/${n}.json`).then((r) => r.json())));
+  const g = mergeGlossaries(g0, book); // hand-made glossary + the textbook's own glossary (with its Tamil terms)
   setAliases(aliases);
   speaker.setRate(loadRate(store));
   samplePaper = normalizePaper(p);
