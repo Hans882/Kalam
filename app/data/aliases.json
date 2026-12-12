@@ -49,7 +49,15 @@
     "help": ["held","helps"],
     "option": ["options","opsion","obsion","opshun","abshan","ஆப்சன்","ஆப்ஷன்"],
     "part": ["bart","paart","பாட்","பாட்டு"],
-    "answering": ["answring","ansering","எழுதுறேன்","எழுதறேன்"]
+    "answering": ["answring","ansering","எழுதுறேன்","எழுதறேன்","ஆன்சரிங்","ஆன்ஸரிங்"],
+    "total": ["டோட்டல்","டொட்டல்"],
+    "back": ["பேக்","பேக்கு"],
+    "review": ["reveiw","rivew","reviw","ரிவ்யூ","ரிவியூ"],
+    "formula": ["formular","formulae","farmula","ஃபார்முலா","பார்முலா"],
+    "rough": ["ruff","raff","ரஃப்","ராஃப்"],
+    "paragraph": ["paragraf","பாராகிராப்","பாராகிராஃப்","பாரகிராப்"],
+    "marks": ["marx","மார்க்ஸ்"],
+    "words": ["wards","வேர்ட்ஸ்","வர்ட்ஸ்"]
   },
 
   "numbers": {

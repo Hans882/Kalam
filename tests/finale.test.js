@@ -325,4 +325,29 @@ tests.push(
   }],
 );
 
+// ---------- 8. reliability: off-script input ----------
+const kind = (s) => interpretUtterance(s, []).kind;
+tests.push(
+  ['half or unknown commands are "unmatched" (short help line), never an error', () => {
+    for (const s of ['Kalam, umm', 'Kalam, uh', 'Kalam, the', 'Kalam, asdf qwerty']) assert.equal(kind(s), 'unmatched', s);
+    assert.equal(kind('Kalam'), 'unmatched');
+  }],
+  ['new commands in Tamil medium, where Chrome writes the English words in Tamil script', () => {
+    const want = { 'களம் ரிவ்யூ': 'REVIEW', 'களம் ஃபார்முலா': 'FORMULA', 'களம் ரஃப் வொர்க்': 'ROUGH', 'களம் நியூ பாராகிராப்': 'NEW_PARAGRAPH',
+      'களம் ஹவ் மெனி மார்க்ஸ்': 'MARKS', 'களம் ஹவ் மெனி வேர்ட்ஸ்': 'WORD_COUNT', 'களம் டோட்டல் மார்க்ஸ்': 'TOTAL_MARKS', 'களம் பேக் டு ஆன்சர்': 'BACK_TO_ANSWER',
+      'களம் ஆப்ஷன் சி': 'OPTION', 'களம் ஐ ஆம் ஆன்சரிங் 34 பி': 'CHOOSE_PART' };
+    for (const [s, intent] of Object.entries(want)) assert.equal(cmd(s).intent, intent, s);
+  }],
+  ['common mishearings of the new command words', () => {
+    assert.equal(cmd('Kalam, reveiw').intent, 'REVIEW');
+    assert.equal(cmd('Kalam, formular').intent, 'FORMULA');
+    assert.equal(cmd('Kalam, ruff work').intent, 'ROUGH');
+  }],
+  ['things that do not exist get a clear reply', () => {
+    assert.equal(P.noSuchQNum(99).en, 'There is no question 99.');
+    assert.equal(P.noOption('z').en, 'There is no option Z.');
+    assert.equal(P.noPart('34', 'c').en, 'Question 34 has no part C.');
+  }],
+);
+
 export { readFileSync };
