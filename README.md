@@ -3,8 +3,6 @@
 **A voice-only exam-writing assistant for visually impaired students in Tamil Nadu.**
 The student hears each question, speaks the answer, and hears it read back, without needing to see the screen. Kalam writes exactly what she says. It never generates, completes or corrects an answer.
 
-Built by Hansa Leo and Yokesh Balaji B (team DualCoreX).
-
 | | |
 |---|---|
 | Live app | https://hans882.github.io/Kalam/ (open in desktop Chrome) |
