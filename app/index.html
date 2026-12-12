@@ -94,6 +94,19 @@
               <p class="muted">Wear headphones. Press the button and say a few words.</p>
               <button id="btn-mictest" class="btn secondary">Test microphone &amp; speaker</button>
               <p id="mictest-out" class="mictest" aria-live="polite"></p>
+              <button id="btn-passport" class="btn secondary" type="button">Soundcheck Passport (1 minute)</button>
+              <section id="passport" class="passport" aria-label="Soundcheck Passport" hidden>
+                <ol id="passport-list" class="passport-list"></ol>
+                <div id="passport-meter" class="meter" hidden><span id="passport-meter-bar"></span></div>
+                <div id="passport-ask" class="passport-ask" hidden>
+                  <p id="passport-ask-text"></p>
+                  <div class="row">
+                    <button id="passport-yes" class="btn small" type="button">Yes</button>
+                    <button id="passport-no" class="btn small secondary" type="button">No</button>
+                  </div>
+                </div>
+                <p id="passport-summary" class="passport-summary" role="status" aria-live="polite"></p>
+              </section>
               <ul id="voice-check" class="chips"></ul>
               <div class="voice-row">
                 <label class="field">Kalam's voice
@@ -111,6 +124,11 @@
             <span class="step-no">3</span>
             <div class="step-body">
               <h2>Start the exam</h2>
+              <fieldset class="seg mode-seg">
+                <legend class="sr-only">Who writes the answer</legend>
+                <label><input type="radio" name="mode" value="kalam" checked><span><b>Kalam writes</b><small>The student dictates to Kalam</small></span></label>
+                <label><input type="radio" name="mode" value="scribe"><span><b>Scribe writes, Kalam checks</b><small>A human scribe types; Kalam compares</small></span></label>
+              </fieldset>
               <label class="field recmode">Speech recognition
                 <select id="in-recmode">
                   <option value="auto" selected>Automatic — on this computer if possible</option>
@@ -175,6 +193,34 @@
           <p id="interim" class="interim"></p>
           <p id="spelling" class="spelling" hidden></p>
           <p id="heard" class="heard" hidden></p>
+        </section>
+
+        <section id="rough-panel" class="card rough-panel" aria-label="Rough work" hidden>
+          <h2 class="eyebrow">Rough work <span class="q-meta">not for marking</span></h2>
+          <ol id="rough-lines" class="lines"></ol>
+        </section>
+
+        <section id="review-panel" class="card review-panel" aria-label="Review Room" hidden>
+          <h2 class="eyebrow">Review Room <span id="review-progress" class="q-meta"></span></h2>
+          <p id="review-line" class="review-line"></p>
+          <p id="review-why" class="muted"></p>
+          <div class="row" role="group" aria-label="Review choice">
+            <button class="btn small" type="button" data-review="keep">Keep</button>
+            <button class="btn small secondary" type="button" data-review="spell">Spell</button>
+            <button class="btn small danger" type="button" data-review="delete">Delete</button>
+            <button class="btn small ghost" type="button" data-review="next">Next</button>
+            <button class="btn small ghost" type="button" data-review="stop">Stop review</button>
+          </div>
+        </section>
+
+        <section id="scribe-panel" class="card scribe-panel" aria-label="Scribe Check" hidden>
+          <h2 class="eyebrow">Student said <span class="q-meta">not yet matched to a written line</span></h2>
+          <ol id="scribe-student" class="scribe-student"></ol>
+          <div id="scribe-last" class="scribe-last" hidden></div>
+          <label class="field scribe-field"><span class="eyebrow">Scribe: type each sentence, then press Enter</span>
+            <textarea id="scribe-input" rows="3" spellcheck="false" placeholder="Type what the student said…"></textarea>
+          </label>
+          <div class="row"><button id="scribe-submit" class="btn small" type="button">Submit line (Enter)</button><span class="muted small">Shift+Enter for a new line in the box.</span></div>
         </section>
       </div>
 

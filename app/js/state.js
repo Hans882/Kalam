@@ -43,15 +43,30 @@ export function createExam({ name, medium, minutes, paper, verifyAll = false, co
   };
 }
 
-export const answer = (exam, q = exam.q) => exam.answers[q];
+/**
+ * The area dictation and edits go to for slot q: the answer, or its rough work while "Kalam, rough work" is on
+ * (rough work only for the current question). Rough work is printed after the answer and never marked.
+ */
+export const answer = (exam, q = exam.q) => {
+  const a = exam.answers[q];
+  if (exam.inRough && q === exam.q) {
+    if (!a.rough) a.rough = { lines: [], cursor: -1, nextPoint: false };
+    return a.rough;
+  }
+  return a;
+};
+export const roughOf = (exam, q = exam.q) => (exam.answers[q].rough && exam.answers[q].rough.lines) || [];
 export const currentLine = (exam) => {
   const a = answer(exam);
   return a.cursor >= 0 ? a.lines[a.cursor] : null;
 };
 export function findLine(exam, id) {
   for (let q = 0; q < exam.answers.length; q++) {
-    const i = exam.answers[q].lines.findIndex((l) => l.id === id);
-    if (i !== -1) return { q, i, line: exam.answers[q].lines[i] };
+    const a = exam.answers[q];
+    const i = a.lines.findIndex((l) => l.id === id);
+    if (i !== -1) return { q, i, line: a.lines[i], rough: false };
+    const r = a.rough ? a.rough.lines.findIndex((l) => l.id === id) : -1;
+    if (r !== -1) return { q, i: r, line: a.rough.lines[r], rough: true };
   }
   return null;
 }
@@ -77,8 +92,11 @@ export const undoDepth = () => undoStack.length;
 /** Insert a line after the current line; it becomes the current line. */
 export function addLine(exam, text, extra = {}) {
   const a = answer(exam);
-  const line = { id: exam.nextId++, text, point: a.nextPoint, lowConf: false, flags: [], ...extra };
+  const { event = 'dictated', ...rest } = extra;
+  const line = { id: exam.nextId++, text, point: a.nextPoint, paragraph: !!a.nextParagraph, lowConf: false, flags: [], events: [], ...rest };
+  lineEvent(line, event);
   a.nextPoint = false;
+  a.nextParagraph = false;
   a.lines.splice(a.cursor + 1, 0, line);
   a.cursor += 1;
   return line;
@@ -145,4 +163,53 @@ export function pointNumbers(lines) {
 export function wordStats(lines) {
   const words = lines.reduce((n, l) => n + String(l.text || '').split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).length, 0);
   return { words, lines: lines.length };
+}
+
+// ---------- line status (Review Room) ----------
+/** Record what happened to a line (dictated, flagged, spelled, confirmed, replaced …), for the history and the UI. */
+export function lineEvent(line, type, detail) {
+  if (!line.events) line.events = [];
+  line.events.push({ time: new Date().toISOString(), type, ...(detail ? { detail } : {}) });
+}
+
+/** Why a line needs checking, or null: { type: 'scribe' | 'word' | 'homophone' | 'unclear', word? }. */
+export function checkReason(l) {
+  if (l.reviewed) return null;
+  if (l.scribe && l.scribe.status === 'pending') return { type: 'scribe' };
+  const f = (l.flags || []).find((x) => x.status === 'pending' || x.status === 'kept');
+  if (f) return { type: 'word', word: f.word };
+  if (l.homophone && l.homophone.status === 'pending') return { type: 'homophone', word: l.homophone.word };
+  if (l.lowConf && !l.verified) return { type: 'unclear' };
+  return null;
+}
+
+/**
+ * A line's status: 'needs_check' (low confidence, unconfirmed glossary word, homophone not resolved, scribe difference
+ * not resolved), 'spelled', 'corrected' (replaced or edited by her command), 'confirmed' (said yes, chose it), or 'plain'.
+ */
+export function lineStatus(l) {
+  if (checkReason(l)) return 'needs_check';
+  if (l.spelled || (l.flags || []).some((f) => f.status === 'spelled')) return 'spelled';
+  if (l.corrected) return 'corrected';
+  if (l.verified || l.reviewed || l.option || l.formula || (l.flags || []).some((f) => f.status === 'confirmed')
+    || (l.scribe && l.scribe.status === 'resolved') || (l.homophone && l.homophone.status === 'resolved')) return 'confirmed';
+  return 'plain';
+}
+
+/** Store every line's status on the line (saved by autosave). */
+export function stampStatuses(exam) {
+  for (const a of exam.answers) {
+    for (const l of a.lines) l.status = lineStatus(l);
+    if (a.rough) for (const l of a.rough.lines) l.status = lineStatus(l);
+  }
+}
+
+/** Lines that need checking, in paper order: [{ q, i, id, label, text, reason }]. Rough work is never checked. */
+export function reviewQueue(exam) {
+  const out = [];
+  exam.answers.forEach((a, q) => a.lines.forEach((l, i) => {
+    const reason = checkReason(l);
+    if (reason) out.push({ q, i, id: l.id, label: qLabel(exam, q), text: l.text, reason });
+  }));
+  return out;
 }

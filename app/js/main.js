@@ -1,7 +1,10 @@
 // main.js — boot, screen switching, command execution and wiring.
-import { createExam, answer, currentLine, findLine, pushUndo, undo, deleteCurrentLine, deleteAnswerLines, deleteLastLines, addHistory, pointNumbers, pruneFlags, addLine, qLabel, wordStats } from './state.js';
+import { createExam, answer, currentLine, findLine, pushUndo, undo, deleteCurrentLine, deleteAnswerLines, deleteLastLines, addHistory, pointNumbers, pruneFlags, addLine, qLabel, wordStats, roughOf, lineEvent, stampStatuses, reviewQueue, checkReason } from './state.js';
+import { alignScribeLine, applyChoices, buildEquivalents } from './scribecheck.js';
+import { parseFormula } from './formula.js';
+import { runChecks, summarizeChecks, heardSpeech, echoShare, ECHO_LIMIT, dictationMatch, ICON } from './soundcheck.js';
 import { normalizePaper, loadPaper, paperStats, questionGroups, findSlot, groupOf, unansweredGroups, doubleAnswered, matchOption } from './paper.js';
-import { setAliases, hasWakeWord, parseYesNo } from './commands.js';
+import { setAliases, hasWakeWord, parseYesNo, stripWake, tokens } from './commands.js';
 import { createHelp } from './help.js';
 import { createGuide } from './guide.js';
 import { stepRate, loadRate, saveRate } from './rate.js';
@@ -27,6 +30,9 @@ let samplePaper = null;
 let pendingPaper = null; // checked in the Load paper panel, not yet in use
 const PAPER_KEY = 'kalam.paper.v1';
 let glossaryIndex = [];
+let scribeEquiv = null; // glossary variants that count as the same word in Scribe Check
+let reviewing = false; // the Review Room is running
+let lastScribe = null; // last scribe comparison, shown highlighted to the scribe
 let exam = null;
 let finishedExam = null;
 let phase = 'setup'; // setup | exam | finishing | done
@@ -97,10 +103,19 @@ const dict = createDictation({
   heard: recordHeard,
   commandWindowOpen: () => Date.now() < windowUntil,
   closeCommandWindow: () => closeWindow(),
+  // Scribe Check: the student's sentences are kept to compare with what the scribe types
+  isScribeMode: () => !!(exam && exam.mode === 'scribe'),
+  onStudentSentence: (s) => onStudentSentence(s),
+  // Formula mode: the next utterance is a formula (true = handled)
+  formulaInput: (text, alts) => {
+    if (!exam || !exam.formulaMode) return false;
+    handleFormula(text, alts);
+    return true;
+  },
   // On a multiple-choice question, what she says is matched to an option. true = handled (nothing is written as free text).
   answerMcq: (text, alts) => {
     const s = paper && exam && slotOf();
-    if (!s || s.type !== 'mcq') return false;
+    if (!s || s.type !== 'mcq' || exam.inRough) return false;
     const m = matchOption(s, [text, ...alts.map((a) => a && a.transcript)].filter(Boolean));
     if (m) { log(`Option heard: ${m.key} (by ${m.by}) from "${text}"`); chooseOption(m.key); } else {
       log(`Not an option: "${text}"`);
@@ -137,6 +152,7 @@ function banner(text) { const b = $('alert-banner'); b.textContent = text; b.hid
 async function boot() {
   const [p, g0, common, aliases, book] = await Promise.all(['paper', 'glossary', 'common-words', 'aliases', 'book-glossary'].map((n) => fetch(`data/${n}.json`).then((r) => r.json())));
   const g = mergeGlossaries(g0, book); // hand-made glossary + the textbook's own glossary (with its Tamil terms)
+  scribeEquiv = buildEquivalents(g);
   setAliases(aliases);
   speaker.setRate(loadRate(store));
   samplePaper = normalizePaper(p);
@@ -169,6 +185,14 @@ async function boot() {
   $('btn-pdf').onclick = () => finishedExam && exportPdf(finishedExam, paper);
   $('btn-json').onclick = () => finishedExam && downloadHistory(finishedExam);
   $('btn-new').onclick = () => location.reload();
+  // Scribe Check: the scribe types a sentence and presses Enter (Shift+Enter = new line in the box)
+  const si = $('scribe-input');
+  const sendScribe = () => { const t = si.value; si.value = ''; submitScribeLine(t); };
+  si.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendScribe(); } });
+  $('scribe-submit').onclick = sendScribe;
+  // Review Room by keyboard: the buttons answer the question Kalam is asking
+  document.querySelectorAll('[data-review]').forEach((b) => b.addEventListener('click', () => { if (dict.askKind === 'review') dict.answerWith(b.dataset.review); }));
+  setupPassport();
   if (DEV) setupDev();
 }
 
@@ -366,6 +390,157 @@ function approvalModal(m, st, langs) {
 
 let micTest = null;
 let micTestBusy = false;
+// ---------------- 4b. Soundcheck Passport ----------------
+const PASSPORT_KEY = 'kalam.passport.v1';
+/** The last passport run on this computer, if it is from the last 12 hours. */
+function savedPassport() {
+  try {
+    const p = JSON.parse((store && store.getItem(PASSPORT_KEY)) || 'null');
+    return p && Date.now() - new Date(p.time).getTime() < 12 * 3600 * 1000 ? p : null;
+  } catch { return null; }
+}
+
+/** Ask the invigilator on screen (Yes / No buttons, keyboard friendly). Resolves true / false. */
+function passportAsk(text) {
+  return new Promise((resolve) => {
+    const box = $('passport-ask');
+    $('passport-ask-text').textContent = text;
+    box.hidden = false;
+    const done = (v) => { box.hidden = true; $('passport-yes').onclick = null; $('passport-no').onclick = null; resolve(v); };
+    $('passport-yes').onclick = () => done(true);
+    $('passport-no').onclick = () => done(false);
+    $('passport-yes').focus();
+  });
+}
+
+/** Listen with a temporary recogniser for up to ms; resolves with the final transcripts heard. */
+function listenFor(ms, lang, { untilFinal = false } = {}) {
+  return new Promise((resolve) => {
+    const heard = [];
+    const rec = createRecognizer({ lang, local: recLocal, onResult: (r) => { if (r.isFinal && r.transcript) { heard.push(r.transcript); if (untilFinal) finish(); } } });
+    let t = null;
+    const finish = () => { clearTimeout(t); rec.stop(); resolve(heard); };
+    t = setTimeout(finish, ms);
+    rec.start();
+  });
+}
+
+function passportChecks() {
+  const m = medium();
+  const lang = langFor(m);
+  return [
+    { id: 'browser', title: 'Browser', fix: 'Open Kalam in desktop Google Chrome.', run: async () => {
+      const ua = navigator.userAgent;
+      if (!recognitionSupported() || !window.speechSynthesis) return { status: 'fail', detail: 'No Web Speech API in this browser' };
+      if (/Edg\//.test(ua)) return { status: 'warn', detail: 'Edge: usually works, Chrome is what we test', fix: 'Prefer desktop Chrome.' };
+      return { status: 'pass', detail: 'Chrome with speech recognition' };
+    } },
+    { id: 'mic', title: 'Microphone', fix: 'Allow the microphone (icon in the address bar) and check the input device in Windows sound settings.', run: async () => {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return { status: 'fail', detail: 'No microphone access in this browser' };
+      let stream;
+      try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch (e) { return { status: 'fail', detail: `Permission: ${e.name || e.message}` }; }
+      sounds.unlockAudio();
+      const ctx = new (window.AudioContext || window.webkitAudioContext)();
+      const an = ctx.createAnalyser();
+      an.fftSize = 1024;
+      ctx.createMediaStreamSource(stream).connect(an);
+      const buf = new Float32Array(an.fftSize);
+      const levels = [];
+      $('passport-meter').hidden = false;
+      $('passport-summary').textContent = 'Say a few words now…';
+      await new Promise((resolve) => {
+        const start = Date.now();
+        const tick = () => {
+          an.getFloatTimeDomainData(buf);
+          const rms = Math.sqrt(buf.reduce((s, v) => s + v * v, 0) / buf.length);
+          levels.push(rms);
+          $('passport-meter-bar').style.width = `${Math.min(100, rms * 600)}%`;
+          if (heardSpeech([rms]) && Date.now() - start > 600) return resolve();
+          if (Date.now() - start > 5000) return resolve();
+          requestAnimationFrame(tick);
+        };
+        tick();
+      });
+      stream.getTracks().forEach((t) => t.stop());
+      ctx.close();
+      $('passport-meter').hidden = true;
+      $('passport-summary').textContent = '';
+      return heardSpeech(levels) ? { status: 'pass', detail: 'Voice detected' } : { status: 'fail', detail: 'Silent for 5 seconds' };
+    } },
+    { id: 'speaker', title: 'Speaker', fix: 'Turn the volume up, or plug in the headphones.', run: async () => {
+      speaker.configure(m);
+      await say(P.passportSpeaker());
+      return (await passportAsk('Did you hear Kalam say "Kalam sound check"?')) ? { status: 'pass', detail: speaker.voiceName } : { status: 'fail', detail: 'Not heard' };
+    } },
+    { id: 'voice', title: 'Voice', fix: 'Install a Tamil or English (India) voice: Windows Settings, Time & language, Speech.', run: async () => {
+      const v = speaker.voiceInfo();
+      if (m === 'ta') return v.tamil ? { status: 'pass', detail: `Tamil voice: ${v.tamil.name}` } : { status: 'warn', detail: 'No Tamil voice: romanised Tamil with an English voice' };
+      return v.enIN || v.hindi ? { status: 'pass', detail: `Indian accent: ${(v.enIN || v.hindi).name}` } : { status: 'warn', detail: 'No Indian voice: US/UK English accent' };
+    } },
+    { id: 'recognition', title: 'Recognition mode', fix: 'Approve online recognition at Start, or download the on-device model.', run: async () => {
+      const st = await checkOnDevice(langsNeeded(m));
+      if (st === 'available') return { status: 'pass', detail: 'On this computer: audio stays here' };
+      if (!(await ensureRecMode(m))) return { status: 'warn', detail: 'Online recognition not approved yet' };
+      return { status: recLocal ? 'pass' : 'warn', detail: recLocal ? 'On this computer' : "Online: audio goes to Chrome's speech service (approved)" };
+    } },
+    { id: 'echo', title: 'Echo', fix: 'Use headphones so Kalam does not hear itself.', run: async () => {
+      if (!recognitionSupported()) return { status: 'warn', detail: 'Skipped: no recognition' };
+      const line = m === 'ta' ? 'Kalam ஒலி சோதனை. தாவரங்கள் உணவு தயாரிக்கின்றன.' : 'Kalam echo check. Plants make food using sunlight.';
+      const listening = listenFor(6000, lang);
+      await new Promise((r) => setTimeout(r, 400));
+      await say(P.raw(line));
+      const heard = await listening;
+      const share = echoShare(line, heard);
+      return share >= ECHO_LIMIT ? { status: 'warn', detail: `Kalam heard itself (${Math.round(share * 100)}%)` } : { status: 'pass', detail: 'No echo' };
+    } },
+    { id: 'dictation', title: 'Test dictation', fix: 'Speak closer to the microphone, in a quieter room.', run: async () => {
+      if (!recognitionSupported()) return { status: 'warn', detail: 'Skipped: no recognition' };
+      const target = P.passportSay();
+      await say(target);
+      $('passport-summary').textContent = 'Student: say the sentence now…';
+      const heard = (await listenFor(10000, lang, { untilFinal: true })).join(' ');
+      $('passport-summary').textContent = '';
+      if (!heard) return { status: 'fail', detail: 'Nothing was heard' };
+      await say(P.passportHeard(heard));
+      const ok = await passportAsk(`Kalam heard: "${heard}". Is that right?`);
+      const expected = m === 'ta' ? 'தாவரங்கள் சூரிய ஒளியில் உணவு தயாரிக்கின்றன' : 'Plants make food using sunlight';
+      return ok ? { status: 'pass', detail: `Heard: "${heard}"` } : { status: dictationMatch(expected, heard) > 0.5 ? 'warn' : 'fail', detail: `Heard: "${heard}"` };
+    } },
+  ];
+}
+
+function setupPassport() {
+  const prev = savedPassport();
+  if (prev) $('passport-summary').textContent = `Last check: ${prev.summary}`;
+  let running = false;
+  $('btn-passport').onclick = async () => {
+    if (running) return;
+    running = true;
+    sounds.unlockAudio();
+    stopMicTest();
+    const box = $('passport');
+    box.hidden = false;
+    const list = $('passport-list');
+    const checks = passportChecks();
+    const row = (r) => `<span aria-hidden="true">${ICON[r.status] || '○'}</span><div><div class="pc-title">${esc(r.title)}${r.status === 'running' ? ' …' : ''}</div>`
+      + `${r.detail ? `<div class="pc-detail">${esc(r.detail)}</div>` : ''}${r.fix ? `<div class="pc-fix">Fix: ${esc(r.fix)}</div>` : ''}</div>`;
+    list.innerHTML = checks.map((c) => `<li id="pc-${c.id}">${row({ title: c.title, status: 'waiting' })}</li>`).join('');
+    $('passport-summary').className = 'passport-summary';
+    const results = await runChecks(checks, (r) => {
+      const li = $(`pc-${r.id}`);
+      if (li) { li.className = r.status; li.innerHTML = row(r); }
+    });
+    const sum = summarizeChecks(results);
+    const record = { time: new Date().toISOString(), medium: medium(), results, summary: sum.text, ready: sum.ready, passed: sum.passed, total: sum.total };
+    try { store && store.setItem(PASSPORT_KEY, JSON.stringify(record)); } catch { /* ignore */ }
+    const out = $('passport-summary');
+    out.textContent = `${sum.text}.${sum.ready ? '' : ' You can still start the exam; this is recorded in the report.'}`;
+    out.className = `passport-summary ${sum.failed ? 'bad' : sum.warned ? 'warn' : 'ok'}`;
+    $('btn-passport').textContent = 'Run the Soundcheck Passport again';
+    running = false;
+  };
+}
+
 async function micTestToggle() {
   if (micTest) return stopMicTest();
   if (micTestBusy) return;
@@ -522,6 +697,15 @@ async function startExam(resumed = null) {
     name: $('in-name').value.trim() || 'Student', medium: m, minutes, paper,
     confirmLevel: $('in-confirm').value, pauseMs: parseInt($('in-pause').value, 10) || 2000,
   });
+  if (!resumed) exam.mode = (document.querySelector('input[name=mode]:checked') || {}).value || 'kalam';
+  if (resumed) { exam.inRough = false; exam.formulaMode = false; } // a reload never leaves her inside rough work or formula mode
+  if (!exam.scribe) exam.scribe = { pending: [], waiting: [] };
+  if (!exam.scribeLog) exam.scribeLog = [];
+  if (!resumed && savedPassport()) {
+    exam.passport = savedPassport();
+    exam.passport.startedAnyway = !exam.passport.ready; // started although a check failed: recorded in the report
+    if (exam.passport.startedAnyway) log('Exam started although the Soundcheck Passport found problems');
+  }
   if (guideRec) { guideRec.stop(); guideRec = null; }
   help.reset();
   heardLog = [];
@@ -563,7 +747,7 @@ async function startExam(resumed = null) {
 }
 
 function save() { if (exam && !exam.submitted && phase === 'exam') saveExam(exam); }
-function changed() { save(); renderExam(); }
+function changed() { if (exam) stampStatuses(exam); save(); renderExam(); }
 
 function handleResult(r) {
   if (phase === 'guide') return handleGuideResult(r);
@@ -843,6 +1027,7 @@ async function readQuestion() {
 
 /** "Kalam, question 34" / "question 34 b": go to that paper number (and part). */
 function goToQuestion(n, part = null) {
+  closeModes();
   const id = String(n);
   if (n == null || findSlot(paper, id) < 0) return say(P.noSuchQNum(n));
   let i = findSlot(paper, id, null, chosen()[id]);
@@ -859,6 +1044,7 @@ function goToQuestion(n, part = null) {
 
 /** Next / previous paper question (an either/or is one question, whichever part is chosen). */
 function moveQuestion(dir) {
+  closeModes();
   const groups = questionGroups(paper);
   const g = groupOf(paper, exam.q) + dir;
   if (g < 0) return say(P.firstQ());
@@ -871,6 +1057,7 @@ function moveQuestion(dir) {
 
 /** "Kalam, I'm answering 34 b" / "part b": dictation now goes to that part. */
 function choosePart(n, part) {
+  closeModes();
   const id = n == null ? slotOf().id : String(n);
   if (findSlot(paper, id) < 0) return say(P.noSuchQNum(id));
   if (slotOf(findSlot(paper, id)).type !== 'choice') return say(P.notChoice());
@@ -885,6 +1072,7 @@ function choosePart(n, part) {
 
 /** "Kalam, option c": write "(c) ohm" (option text in the exam medium) after the student confirms it. */
 async function chooseOption(key) {
+  closeModes();
   const s = slotOf();
   if (s.type !== 'mcq') return say(P.notMcq());
   const opt = s.options.find((o) => o.key === key);
@@ -921,6 +1109,7 @@ const allIdx = (q) => exam.answers[q].lines.map((_, i) => i);
 
 /** Read every answer aloud. Resolves true if it reached the end, false if the student interrupted. */
 async function readAll() {
+  closeModes();
   for (const g of questionGroups(paper)) {
     // an either/or: read the parts that have answers; if none does, say the question is empty once
     const answered = g.slots.filter((q) => exam.answers[q].lines.length);
@@ -1026,6 +1215,14 @@ async function deleteLines(n) {
 }
 
 async function submit() {
+  closeModes();
+  // lines still marked as needing a check: offer the Review Room first
+  const unchecked = reviewQueue(exam).length;
+  if (unchecked) {
+    const rq = await dict.ask(P.submitUnchecked(unchecked), 'destructive');
+    if (rq.answer === 'cancel') return;
+    if (rq.answer === 'yes') { const res = await reviewRoom({ fromSubmit: true }); if (res === 'cancel') return; }
+  }
   const empty = unansweredGroups(paper, exam.answers);
   const total = questionGroups(paper).length;
   // Offer to read the whole script first, so the student can review and fix it before it is final.
@@ -1057,6 +1254,8 @@ async function submit() {
 async function unknown(raw) {
   sounds.errorBeep();
   await say(P.notUnderstood());
+  // 'Kalam, umm' / 'Kalam' with one word: just the short help line, nothing to write
+  if (tokens(stripWake(raw).rest).length <= 1) return;
   const r = await dict.ask(P.shouldWrite(), 'destructive');
   if (r.answer === 'yes') dict.writeVerbatim(raw, 0); // e.g. writing about Dr. A.P.J. Abdul Kalam
 }
@@ -1100,6 +1299,13 @@ async function execute(cmd, raw) {
       return say(P.totalMarks(s.questions, s.marks, s.questions - unansweredGroups(paper, exam.answers).length));
     }
     case 'OPTION': return chooseOption(cmd.option);
+    case 'NEW_PARAGRAPH': pushUndo(exam, 'new paragraph'); a.nextParagraph = true; changed(); return say(P.newParagraph());
+    case 'ROUGH': exam.formulaMode = false; exam.inRough = true; log('Rough work'); changed(); return say(P.roughOn());
+    case 'BACK_TO_ANSWER': exam.inRough = false; exam.formulaMode = false; changed(); return say(P.roughOff());
+    case 'READ_ROUGH': return readRough();
+    case 'FORMULA': exam.formulaMode = true; log('Formula mode'); changed(); return say(P.formulaStart());
+    case 'REVIEW': return reviewRoom();
+    case 'STOP_REVIEW': return say(reviewing ? P.reviewStopped() : P.reviewNone());
     case 'REPEAT': return readQuestion();
     case 'SLOWER': return changeRate(-1);
     case 'FASTER': return changeRate(1);
@@ -1135,6 +1341,239 @@ async function execute(cmd, raw) {
   }
 }
 
+// ---------------- modes left open: closed cleanly when navigating or submitting ----------------
+function closeModes() {
+  if (!exam) return;
+  if (exam.inRough) { exam.inRough = false; log('Rough work closed'); }
+  if (exam.formulaMode) { exam.formulaMode = false; log('Formula mode closed'); }
+}
+
+// ---------------- 4. Scribe Check ----------------
+/** A sentence the student said (in Scribe Check mode): kept until the scribe's line is matched to it. */
+function onStudentSentence({ text, confidence }) {
+  const s = exam.scribe;
+  s.pending.push({ id: exam.nextId++, text, confidence, q: exam.q, time: new Date().toISOString() });
+  log(`Student said: "${text}"`);
+  // the scribe typed a line before the student finished: compare it now
+  if (s.waiting.length) matchWaiting(s.waiting.shift());
+  changed();
+}
+
+/** The scribe pressed Enter: write the scribe's line, match it to the oldest unmatched student sentence(s), compare. */
+async function submitScribeLine(text) {
+  const t = String(text || '').trim();
+  if (!t || phase !== 'exam') return;
+  pushUndo(exam, 'scribe line');
+  const line = addLine(exam, t, { event: 'scribe_written', scribe: { status: 'waiting', student: null } });
+  const al = alignScribeLine(exam.scribe.pending, t, { equiv: scribeEquiv });
+  if (!al) { // the scribe is ahead of the student
+    exam.scribe.waiting.push(line.id);
+    log('Scribe line saved; waiting for the student to say it');
+    changed();
+    return;
+  }
+  exam.scribe.pending.splice(0, al.take);
+  changed();
+  await resolveScribe(line.id, al);
+  await reportSkipped(al.skipped);
+}
+
+/**
+ * Student sentences the scribe never wrote (skipped while matching). Logged in the report; when the recogniser was
+ * confident, the student is asked whether to add the sentence ("You said 'X'. Not written. Add it?").
+ */
+async function reportSkipped(skipped) {
+  for (const s of skipped || []) {
+    const entry = { q: qLabel(exam, s.q ?? exam.q), line: 0, student: s.text, scribe: '', unsure: !(s.confidence >= 0.7), skipped: true,
+      diffs: [{ said: s.text, written: '', choice: null }] };
+    exam.scribeLog.push(entry);
+    if (entry.unsure) { log(`Not written by the scribe (recognition unsure): "${s.text}"`); continue; }
+    const r = await dict.ask(P.scribeMissing(s.text), 'destructive');
+    entry.diffs[0].choice = r.answer === 'yes' ? 'student' : r.answer === 'no' ? 'scribe' : null;
+    addHistory(exam, { line: 0, heard: s.text, suggestion: '', outcome: r.answer === 'yes' ? 'scribe_student_version' : r.answer === 'no' ? 'scribe_scribe_version' : 'scribe_unresolved' });
+    if (r.answer === 'yes') {
+      pushUndo(exam, 'scribe check');
+      addLine(exam, s.text, { event: 'scribe_check_added', corrected: true, scribe: { status: 'resolved', student: s.text } });
+      changed();
+    }
+    if (r.answer === 'cancel') break;
+  }
+}
+
+function matchWaiting(lineId) {
+  const f = findLine(exam, lineId);
+  if (!f) return;
+  const al = alignScribeLine(exam.scribe.pending, f.line.text, { equiv: scribeEquiv });
+  if (!al) { exam.scribe.waiting.unshift(lineId); return; }
+  exam.scribe.pending.splice(0, al.take);
+  resolveScribe(lineId, al).then(() => reportSkipped(al.skipped));
+}
+
+/** Compare, then ask the student about each difference ("You said X. Written Y. Keep yours?"). Logged for the report. */
+async function resolveScribe(lineId, al) {
+  const f = findLine(exam, lineId);
+  if (!f) return;
+  const line = f.line;
+  const cmp = al.cmp;
+  const entry = { q: qLabel(exam, f.q), line: f.i + 1, student: al.student, scribe: line.text, similarity: Math.round(cmp.similarity * 100) / 100, unsure: cmp.unsure, diffs: [] };
+  exam.scribeLog.push(entry);
+  line.scribe = { status: 'match', student: al.student, confidence: al.confidence };
+  lastScribe = { student: al.student, scribe: line.text, chunks: cmp.flagged ? cmp.chunks : [] };
+  if (cmp.unsure) {
+    line.scribe.status = 'unsure';
+    addHistory(exam, { line: f.i + 1, heard: al.student, suggestion: line.text, outcome: 'scribe_recognition_unsure', confidence: al.confidence });
+    log('Scribe check: recognition unsure, not compared');
+    return changed();
+  }
+  if (!cmp.flagged) {
+    addHistory(exam, { line: f.i + 1, heard: al.student, suggestion: line.text, outcome: 'scribe_match' });
+    return changed();
+  }
+  line.scribe.status = 'pending';
+  entry.diffs = cmp.chunks.map((c) => ({ said: c.said, written: c.written, choice: null }));
+  log(`Scribe check: ${cmp.chunks.length} ${cmp.chunks.length === 1 ? 'difference' : 'differences'}`);
+  changed();
+  const choices = [];
+  for (let k = 0; k < cmp.chunks.length; k++) {
+    const c = cmp.chunks[k];
+    const prompt = c.said && c.written ? P.scribeKeepYours(c.said, c.written) : c.said ? P.scribeMissing(c.said) : P.scribeExtra(c.written);
+    const r = await dict.ask(prompt, 'destructive');
+    choices[k] = r.answer === 'yes' ? 'student' : r.answer === 'no' ? 'scribe' : null;
+    entry.diffs[k].choice = choices[k];
+    addHistory(exam, { question: entry.q, line: entry.line, heard: c.said, suggestion: c.written,
+      outcome: choices[k] === 'student' ? 'scribe_student_version' : choices[k] === 'scribe' ? 'scribe_scribe_version' : 'scribe_unresolved' });
+    if (r.answer === 'cancel') break;
+  }
+  const now = findLine(exam, lineId);
+  if (!now) return;
+  if (choices.some((c) => c === 'student')) {
+    pushUndo(exam, 'scribe check');
+    now.line.text = applyChoices(cmp.ops, cmp.chunks, choices);
+    now.line.corrected = true;
+    lineEvent(now.line, 'replaced', 'scribe check: student version');
+    entry.final = now.line.text;
+    await say(P.scribeChanged());
+  }
+  now.line.scribe.status = choices.length === cmp.chunks.length && choices.every(Boolean) ? 'resolved' : 'pending';
+  changed();
+}
+
+// ---------------- 4a. Review Room ----------------
+const whyWords = (reason) => (reason.type === 'word' ? P.whyWord(reason.word) : reason.type === 'homophone' ? P.whyHomophone(reason.word)
+  : reason.type === 'scribe' ? P.whyScribe() : P.whyUnclear());
+
+/** Go through every line marked needs_check: "Keep, spell, or delete?". Returns 'none' | 'declined' | 'stopped' | 'done' | 'cancel'. */
+async function reviewRoom({ fromSubmit = false } = {}) {
+  closeModes();
+  const queue = reviewQueue(exam);
+  if (!queue.length) { if (!fromSubmit) await say(P.reviewNone()); return 'none'; }
+  if (!fromSubmit) {
+    const r = await dict.ask(P.reviewCount(queue.length), 'destructive');
+    if (r.answer === 'cancel') return 'cancel';
+    if (r.answer !== 'yes') { await say(P.cancelled()); return 'declined'; }
+  }
+  reviewing = true;
+  try {
+    for (let k = 0; k < queue.length; k++) {
+      const f = findLine(exam, queue[k].id);
+      const reason = f && checkReason(f.line);
+      if (!reason) continue; // fixed in the meantime
+      exam.q = f.q;
+      exam.answers[f.q].cursor = f.i;
+      changed();
+      showReview(k + 1, queue.length, f.line, reason);
+      if ((await say(P.reviewItem(qLabel(exam, f.q), f.line.text, whyWords(reason)))).cancelled && !dict.isAsking) { /* barge-in: still ask */ }
+      const r = await dict.ask(P.reviewAsk(), 'review');
+      const line = findLine(exam, queue[k].id);
+      if (r.answer === 'stop') { await say(P.reviewStopped()); return 'stopped'; }
+      if (r.answer === 'cancel') return 'cancel';
+      if (!line || r.answer === 'next' || r.answer === 'no' || r.answer === 'timeout') continue;
+      if (r.answer === 'keep' || r.answer === 'yes') {
+        line.line.reviewed = true;
+        lineEvent(line.line, 'confirmed', 'review room');
+        addHistory(exam, { line: line.i + 1, heard: line.line.text, suggestion: '', outcome: 'reviewed_kept' });
+        changed();
+        continue;
+      }
+      if (r.answer === 'spell') {
+        const word = reason.word;
+        if (!word) { await say(P.reviewNoWord()); k--; continue; }
+        const flag = (line.line.flags || []).find((x) => x.word === word);
+        const ok = await dict.startSpelling({ lineId: line.line.id, word, suggestion: flag ? flag.suggestion : '' });
+        const after = findLine(exam, queue[k].id);
+        if (ok && after && after.line.homophone) after.line.homophone.status = 'resolved';
+        changed();
+        continue;
+      }
+      if (r.answer === 'delete') { await deleteLine(); continue; }
+    }
+    await say(P.reviewDone());
+    return 'done';
+  } finally {
+    reviewing = false;
+    $('review-panel').hidden = true;
+    changed();
+  }
+}
+
+function showReview(n, total, line, reason) {
+  $('review-panel').hidden = false;
+  $('review-progress').textContent = `${n} of ${total}`;
+  $('review-line').textContent = line.text;
+  $('review-why').textContent = whyWords(reason).en;
+}
+
+// ---------------- 5. formulas by voice ----------------
+async function handleFormula(text, alts) {
+  const cands = [text, ...(alts || []).map((a) => a && a.transcript)].filter(Boolean);
+  const res = cands.map(parseFormula).find((r) => r.ok);
+  if (!res) { log(`Not a formula: "${text}"`); return say(P.formulaNotRead()); }
+  const q = exam.q;
+  const r = await dict.ask(P.formulaConfirm(res.words), 'destructive');
+  if (r.answer === 'yes') {
+    exam.formulaMode = false;
+    exam.q = q;
+    pushUndo(exam, 'formula');
+    const line = addLine(exam, res.formula, { formula: true, spoken: text, verified: 'voice', event: 'formula' });
+    addHistory(exam, { line: answer(exam).cursor + 1, heard: text, suggestion: line.text, outcome: 'formula' });
+    log(`Formula: "${text}" -> ${line.text}`);
+    changed();
+    return say(P.formulaSaved());
+  }
+  if (r.answer === 'cancel') { exam.formulaMode = false; return renderExam(); }
+  return say(P.formulaRetry()); // no, or no answer: still in formula mode, she says it again
+}
+
+// ---------------- 7. rough work ----------------
+async function readRough() {
+  const lines = roughOf(exam);
+  if (!lines.length) return say(P.roughEmpty());
+  for (const l of lines) if ((await say(P.raw(l.text))).cancelled) return;
+}
+
+/** Scribe Check panel: unmatched student sentences, and the last comparison with differences highlighted for the scribe. */
+function renderScribe() {
+  const on = !!(exam && exam.mode === 'scribe');
+  $('scribe-panel').hidden = !on;
+  if (!on) return;
+  const pend = exam.scribe.pending;
+  $('scribe-student').innerHTML = pend.length
+    ? pend.map((p) => `<li class="${p.confidence > 0 && p.confidence < 0.5 ? 'unsure' : ''}">${esc(p.text)}</li>`).join('')
+    : '<li class="empty">Nothing waiting. The student\'s sentences appear here until the scribe writes them.</li>';
+  const box = $('scribe-last');
+  if (!lastScribe) { box.hidden = true; return; }
+  box.hidden = false;
+  if (!lastScribe.chunks.length) {
+    box.innerHTML = `<b>Last line matches</b>: ${esc(lastScribe.scribe)}`;
+    return;
+  }
+  const said = lastScribe.chunks.map((c) => c.said).filter(Boolean);
+  const written = lastScribe.chunks.map((c) => c.written).filter(Boolean);
+  const mark = (text, words) => words.reduce((h, w) => h.replace(esc(w), `<mark class="diff">${esc(w)}</mark>`), esc(text));
+  box.innerHTML = `<div class="said"><b>Student said:</b> ${mark(lastScribe.student, said)}</div><div><b>Written:</b> ${mark(lastScribe.scribe, written)}</div>
+    <div class="muted small">${lastScribe.chunks.map((c) => `<del>${esc(c.written || '—')}</del> → <ins>${esc(c.said || '—')}</ins>`).join(' · ')}</div>`;
+}
+
 // ---------------- rendering ----------------
 function renderStatus() {
   const el = $('t-status');
@@ -1146,6 +1585,9 @@ function renderStatus() {
   else if (dict.isAsking) s = 'Waiting for yes-no';
   else if (dict.isSpelling) s = 'Spelling';
   else if (speaker.isSpeaking()) s = 'Speaking';
+  else if (reviewing) s = 'Review';
+  else if (exam && exam.formulaMode) s = 'Formula';
+  else if (exam && exam.inRough) s = 'Rough work';
   else if (Date.now() < windowUntil) s = 'Command window';
   el.textContent = s;
   el.dataset.state = s.split(' ')[0].toLowerCase();
@@ -1170,7 +1612,7 @@ function lineHtml(line) {
 
 function renderExam() {
   if (!exam || !paper) return;
-  const a = answer(exam);
+  const a = exam.answers[exam.q]; // the answer itself (rough work has its own panel)
   const q = paper.questions[exam.q];
   $('t-name').textContent = exam.name;
   const groups = questionGroups(paper);
@@ -1199,10 +1641,16 @@ function renderExam() {
   } else opts.innerHTML = '';
   opts.hidden = !opts.innerHTML;
   const pts = pointNumbers(a.lines);
-  $('lines').innerHTML = a.lines.map((l, i) => `<li class="${i === a.cursor ? 'current' : ''}${l.lowConf ? ' lowconf' : ''}">`
-    + `${pts[i] ? `<span class="ptno">Point ${pts[i]}</span> ` : ''}${lineHtml(l)}</li>`).join('')
+  const lineLi = (l, i, cur, pp = pts) => `<li class="${i === cur ? 'current' : ''}${l.lowConf && !l.verified && !l.reviewed ? ' lowconf' : ''} status-${l.status || 'plain'}${l.formula ? ' formula' : ''}" title="${esc(l.status || '')}">`
+    + `${l.paragraph ? '<span class="para-mark" title="New paragraph">¶</span>' : ''}${pp[i] ? `<span class="ptno">Point ${pp[i]}</span> ` : ''}${lineHtml(l)}</li>`;
+  $('lines').innerHTML = a.lines.map((l, i) => lineLi(l, exam.inRough ? -1 : i, a.cursor)).join('')
     || '<li class="empty">Waiting for the student to speak. The answer will appear here.</li>';
-  $('buffer').textContent = dict.bufferText ? `${dict.bufferText} …` : (a.nextPoint ? '(next line starts a new point)' : '');
+  $('buffer').textContent = dict.bufferText ? `${dict.bufferText} …` : exam.formulaMode ? '(formula mode: say the formula)' : (a.nextPoint ? '(next line starts a new point)' : a.nextParagraph ? '(next line starts a new paragraph)' : '');
+  // rough work: shown while it is on, or when this question has some
+  const rough = a.rough || { lines: [], cursor: -1 };
+  $('rough-panel').hidden = !exam.inRough && !rough.lines.length;
+  $('rough-lines').innerHTML = rough.lines.map((l, i) => lineLi(l, exam.inRough ? i : -1, rough.cursor, [])).join('') || '<li class="empty">Rough work is on. What she says now is written here.</li>';
+  renderScribe();
   const sp = $('spelling');
   sp.hidden = !dict.isSpelling;
   sp.textContent = dict.isSpelling ? `Spelling: ${dict.spellingLetters.toUpperCase().split('').join(' ') || '…'}` : '';

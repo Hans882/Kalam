@@ -1,8 +1,9 @@
 // dictation.js — sentence buffering, glossary flagging, yes/no confirmation, spelling mode.
 // Writes exactly what was recognised: no translation, no grammar fixes, only the first letter of a line is capitalised.
-import { interpretUtterance, parseYesNo, parseSpelling, isSpellingLike, tokens, normalize, isWakeOnly } from './commands.js';
+import { interpretUtterance, parseYesNo, parseSpelling, isSpellingLike, tokens, normalize, isWakeOnly, parseReviewChoice } from './commands.js';
+import { findHomophone, findNameCandidate } from './habits.js';
 import { findFlags } from './glossary.js';
-import { addLine, findLine, pushUndo, replaceWord, addHistory, currentLine, answer, deleteCurrentLine, lowConfThreshold, confirmLevel } from './state.js';
+import { addLine, findLine, pushUndo, replaceWord, addHistory, currentLine, answer, deleteCurrentLine, lowConfThreshold, confirmLevel, lineEvent } from './state.js';
 import { P, withYesNo } from './prompts.js';
 import * as sounds from './sounds.js';
 
@@ -72,6 +73,10 @@ export function createDictation(ctx) {
   }
   async function answerInput(text, alts = []) {
     const cands = [text, ...alts.map((a) => a.transcript)];
+    if (pending.kind === 'review') { // Review Room: keep / spell / delete / next / stop
+      const choice = cands.map((c) => parseReviewChoice(c || '')).find(Boolean);
+      if (choice) return finishAsk({ answer: choice });
+    }
     // Yes/no (with its mis-hearing aliases) is only accepted while Kalam is actually waiting for it.
     const yn = cands.map((c) => parseYesNo(c || '')).find(Boolean);
     if (yn) return finishAsk({ answer: yn });
@@ -131,6 +136,11 @@ export function createDictation(ctx) {
       flush();
       return ctx.runCommand({ intent: 'UNKNOWN' }, text);
     }
+    // Formula mode: the next thing said is a formula (only after 'Kalam, formula'; never automatic)
+    if (text.trim() && ctx.formulaInput && ctx.formulaInput(text, alternatives)) {
+      heard('formula');
+      return;
+    }
     // A multiple-choice question takes only an option (letter or option text), confirmed first; never free text.
     if (text.trim() && ctx.answerMcq && ctx.answerMcq(text, alternatives)) {
       heard('mcq answer');
@@ -179,10 +189,19 @@ export function createDictation(ctx) {
     const confs = parts.map((p) => p.confidence).filter((c) => c > 0);
     const minConf = confs.length ? Math.min(...confs) : 0; // 0 = the browser gave no confidence value
     const alt = textOverride ? null : pickAlternative(parts);
+    // Scribe Check mode: the scribe writes the answer; what the student said is kept to compare with it.
+    if (!textOverride && ctx.isScribeMode && ctx.isScribeMode()) {
+      sounds.saved();
+      ctx.onStudentSentence({ text, confidence: round2(minConf) });
+      return;
+    }
     pushUndo(exam, 'write line');
     const lowConf = minConf > 0 && minConf < lowConfThreshold(exam);
     const line = addLine(exam, text, { lowConf, confidence: round2(minConf) });
-    line.flags = findFlags(text, ctx.glossaryIndex).map((f) => ({ word: f.word, suggestion: f.suggestion, status: 'pending' }));
+    // rough work is never checked: no glossary flags, no read-back, no questions
+    line.flags = exam.inRough ? [] : findFlags(text, ctx.glossaryIndex).map((f) => ({ word: f.word, suggestion: f.suggestion, status: 'pending' }));
+    if (line.flags.length) lineEvent(line, 'flagged', line.flags.map((f) => f.word).join(', '));
+    if (line.lowConf) lineEvent(line, 'unsure');
     sounds.saved();
     ctx.log(`Saved line ${answer(exam).cursor + 1}: "${text}"${line.lowConf ? ` (low confidence ${line.confidence})` : ''}`);
     line.flags.forEach((f) => ctx.log(`Flagged: ${f.word} → ${f.suggestion}?`));
@@ -194,14 +213,70 @@ export function createDictation(ctx) {
       line.flags.forEach((f) => addHistory(exam, { line: lineNo, heard: f.word, suggestion: f.suggestion, outcome: 'kept_unconfirmed' }));
       return;
     }
+    if (exam.inRough) return;
     const readBack = confirmLevel(exam) === 'careful' || line.lowConf;
-    if (readBack || line.flags.length) processLine(line.id, readBack, alt);
+    processLine(line.id, readBack, alt);
   }
 
   /** Read back the sentence first (if uncertain), then ask about each flagged glossary word. */
   async function processLine(lineId, readBack, alt) {
     if (readBack && !(await verifyLine(lineId, alt))) return;
     await processFlags(lineId);
+    await processHabits(lineId);
+  }
+
+  /**
+   * What a trained scribe double-checks, at most one question per sentence: 'to' next to a number or unit may be the
+   * number 2; in Careful mode any listed homophone, or an unknown name (offered for spelling once per exam).
+   */
+  async function processHabits(lineId) {
+    if (pending || spelling) return;
+    const exam = ctx.exam();
+    const found = findLine(exam, lineId);
+    if (!found || found.rough) return;
+    const careful = confirmLevel(exam) === 'careful';
+    const h = findHomophone(found.line.text, { careful });
+    if (h) {
+      found.line.homophone = { word: h.word, kind: h.kind, status: 'pending' };
+      ctx.changed();
+      const r = await ask(h.kind === 'number' ? P.homophoneNumber(h.number) : P.homophoneKeep(h.word), h.kind === 'number' ? 'destructive' : 'flag');
+      const now = findLine(ctx.exam(), lineId);
+      if (!now || !now.line.homophone) return;
+      const hp = now.line.homophone;
+      const lineNo = now.i + 1;
+      if (r.answer === 'yes' && h.kind === 'number') {
+        pushUndo(ctx.exam(), 'homophone');
+        replaceWord(now.line, h.word, h.number);
+        hp.status = 'resolved';
+        now.line.corrected = true;
+        lineEvent(now.line, 'replaced', `${h.word} -> ${h.number}`);
+        addHistory(ctx.exam(), { line: lineNo, heard: h.word, suggestion: h.number, outcome: 'homophone_changed' });
+        ctx.changed();
+        return ctx.say(P.scribeChanged());
+      }
+      if (r.answer === 'yes' || (r.answer === 'no' && h.kind === 'number')) {
+        hp.status = 'resolved';
+        addHistory(ctx.exam(), { line: lineNo, heard: h.word, suggestion: '', outcome: 'homophone_kept' });
+        return ctx.changed();
+      }
+      if (r.answer === 'no' || r.answer === 'spell') {
+        const ok = await startSpelling({ lineId, word: h.word, suggestion: '', letters: r.letters || [] });
+        const again = findLine(ctx.exam(), lineId);
+        if (ok && again && again.line.homophone) { again.line.homophone.status = 'resolved'; ctx.changed(); }
+        return;
+      }
+      addHistory(ctx.exam(), { line: lineNo, heard: h.word, suggestion: '', outcome: 'homophone_unresolved' });
+      return ctx.changed(); // timeout: stays marked as needing a check
+    }
+    if (!careful) return;
+    if (!exam.namesOffered) exam.namesOffered = [];
+    const offered = new Set(exam.namesOffered);
+    const isKnown = (w) => (ctx.glossaryIndex || []).some((f) => f.kind === 'term' && f.form === w.toLowerCase());
+    const name = findNameCandidate(found.line.text, { isKnown, offered });
+    if (!name) return;
+    exam.namesOffered.push(name.toLowerCase());
+    const r = await ask(P.nameSpell(name), 'destructive');
+    if (r.answer === 'yes') await startSpelling({ lineId, word: name, suggestion: '' });
   }
 
   /**
@@ -286,6 +361,7 @@ export function createDictation(ctx) {
         pushUndo(ctx.exam(), 'confirm word');
         replaceWord(now.line, f.word, f.suggestion);
         f.status = 'confirmed';
+        lineEvent(now.line, 'confirmed', f.suggestion);
         addHistory(ctx.exam(), { line: lineNo, heard: f.word, suggestion: f.suggestion, outcome: 'confirmed' });
         ctx.log(`Confirmed: ${f.word} → ${f.suggestion}`);
         ctx.changed();
@@ -372,6 +448,8 @@ export function createDictation(ctx) {
     if (found && s.word && replaceWord(found.line, s.word, word)) {
       const f = found.line.flags.find((x) => x.word === s.word && (x.status === 'pending' || x.status === 'kept'));
       if (f) { f.status = 'spelled'; f.word = word; }
+      found.line.spelled = true;
+      lineEvent(found.line, 'spelled', word);
       addHistory(exam, { line: found.i + 1, heard: s.word, suggestion: s.suggestion || '', outcome: 'spelled', spelled: word });
     } else {
       const line = currentLine(exam);
@@ -400,6 +478,9 @@ export function createDictation(ctx) {
     spellingUndo: () => { if (spelling) { spelling.letters.pop(); ctx.render(); } },
     get bufferText() { return buffer.map((b) => b.text).join(' '); },
     get isAsking() { return !!pending; },
+    get askKind() { return pending ? pending.kind : null; },
+    /** Answer the question being asked from the keyboard (Review Room buttons). */
+    answerWith: (answer) => { if (pending) finishAsk({ answer }); },
     get isSpelling() { return !!spelling; },
     get spellingLetters() { return spelling ? spelling.letters.join('') : ''; },
     reset() { clearTimeout(commitTimer); buffer = []; if (pending) finishAsk({ answer: 'cancel' }); if (spelling) endSpelling(false); },

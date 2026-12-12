@@ -3,7 +3,11 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { interpretUtterance, parseReviewChoice } from '../app/js/commands.js';
 import { P, spellCode } from '../app/js/prompts.js';
-import { wordStats } from '../app/js/state.js';
+import { wordStats, lineStatus, reviewQueue, createExam, addLine, roughOf, deleteCurrentLine } from '../app/js/state.js';
+import { compareLines, alignScribeLine, applyChoices, buildEquivalents } from '../app/js/scribecheck.js';
+import { runChecks, summarizeChecks, heardSpeech, echoShare, ECHO_LIMIT, dictationMatch } from '../app/js/soundcheck.js';
+import { parseFormula } from '../app/js/formula.js';
+import { findHomophone, findNameCandidate } from '../app/js/habits.js';
 import { canonicalJSON, sha256Hex, shortCode, buildResult, fingerprint, verifyRecord, codeMatches } from '../app/js/fingerprint.js';
 
 const cmd = (s) => interpretUtterance(s, []).cmd || {};
@@ -122,6 +126,202 @@ tests.push(
     assert.ok(codeMatches('4F2A-91C7', '4F2A-91C7'));
     assert.ok(!codeMatches('4F2A-91C8', '4F2A-91C7'));
     assert.ok(!codeMatches('4F2A', '4F2A-91C7'));
+  }],
+);
+
+// ---------- 4. Scribe Check ----------
+const glossary = JSON.parse(readFileSync(new URL('../app/data/glossary.json', import.meta.url), 'utf8'));
+const equiv = buildEquivalents(glossary);
+const sc = (s, w, o = {}) => compareLines(s, w, { equiv, ...o });
+tests.push(
+  ['scribe check: identical lines are not flagged (punctuation and capitals ignored)', () => {
+    const r = sc('Plants make food', 'plants make food.');
+    assert.equal(r.flagged, false);
+    assert.equal(r.similarity, 1);
+  }],
+  ['scribe check: one substitution is one question with both words', () => {
+    const r = sc('The mitochondria is the powerhouse of the cell', 'The mitochondrion is the powerhouse of the cell.');
+    assert.equal(r.flagged, true);
+    assert.deepEqual(r.chunks.map((c) => [c.said, c.written]), [['mitochondria', 'mitochondrion']]);
+    assert.equal(applyChoices(r.ops, r.chunks, ['student']), 'The mitochondria is the powerhouse of the cell.');
+    assert.equal(applyChoices(r.ops, r.chunks, ['scribe']), 'The mitochondrion is the powerhouse of the cell.');
+  }],
+  ['scribe check: a dropped word ("not") is flagged and can be put back', () => {
+    const r = sc('the current is not zero', 'the current is zero');
+    assert.deepEqual(r.chunks.map((c) => [c.said, c.written]), [['not', '']]);
+    assert.equal(applyChoices(r.ops, r.chunks, ['student']), 'the current is not zero');
+  }],
+  ['scribe check: an added word is flagged and can be removed', () => {
+    const r = sc('plants make food', 'plants make their food');
+    assert.deepEqual(r.chunks.map((c) => [c.said, c.written]), [['', 'their']]);
+    assert.equal(applyChoices(r.ops, r.chunks, ['student']), 'plants make food');
+  }],
+  ['scribe check: number words equal digits; glossary variants are equal (English / Tamil)', () => {
+    assert.equal(sc('The heart has four chambers', 'The heart has 4 chambers').flagged, false);
+    assert.equal(sc('photosynthesis needs light', 'ஒளிச்சேர்க்கை needs light').flagged, false);
+  }],
+  ['scribe check: low recognition confidence is not flagged, only logged as unsure', () => {
+    const r = sc('mumble words', 'Totally different', { confidence: 0.3 });
+    assert.equal(r.unsure, true);
+    assert.equal(r.flagged, false);
+    assert.equal(sc('mumble words', 'Totally different', { confidence: 0 }).flagged, true); // 0 = unknown, still compared
+  }],
+  ['scribe check: one scribe line can cover two student sentences', () => {
+    const p = [{ text: 'Plants make food.', confidence: 0.9 }, { text: 'They use sunlight.', confidence: 0.9 }, { text: 'Next.', confidence: 0.9 }];
+    assert.equal(alignScribeLine(p, 'Plants make food, they use sunlight.', { equiv }).take, 2);
+    assert.equal(alignScribeLine(p, 'Plants make food.', { equiv }).take, 1);
+    assert.equal(alignScribeLine([], 'anything'), null); // scribe ahead of the student
+  }],
+  ['scribe check: background noise at the front of the queue is skipped and reported as not written', () => {
+    const p = [{ text: 'Clean Master option in the India', confidence: 0.4 }, { text: 'The mitochondria is the powerhouse of the cell', confidence: 0.9 }];
+    const al = alignScribeLine(p, 'The mitochondrion is the powerhouse of the cell.', { equiv });
+    assert.equal(al.skip, 1);
+    assert.equal(al.take, 2);
+    assert.deepEqual(al.skipped.map((s) => s.text), ['Clean Master option in the India']);
+    assert.deepEqual(al.cmp.chunks.map((c) => [c.said, c.written]), [['mitochondria', 'mitochondrion']]);
+  }],
+);
+
+// ---------- 4a. line status and review queue ----------
+tests.push(
+  ['line status: needs_check, spelled, corrected, confirmed, plain', () => {
+    assert.equal(lineStatus({ text: 'x', lowConf: true }), 'needs_check');
+    assert.equal(lineStatus({ text: 'x', lowConf: true, verified: 'voice' }), 'confirmed');
+    assert.equal(lineStatus({ text: 'x', flags: [{ word: 'a', status: 'pending' }] }), 'needs_check');
+    assert.equal(lineStatus({ text: 'x', flags: [{ word: 'a', status: 'kept' }] }), 'needs_check');
+    assert.equal(lineStatus({ text: 'x', flags: [{ word: 'a', status: 'spelled' }] }), 'spelled');
+    assert.equal(lineStatus({ text: 'x', corrected: true }), 'corrected');
+    assert.equal(lineStatus({ text: 'x', homophone: { word: 'to', status: 'pending' } }), 'needs_check');
+    assert.equal(lineStatus({ text: 'x', scribe: { status: 'pending' } }), 'needs_check');
+    assert.equal(lineStatus({ text: 'x', scribe: { status: 'resolved' } }), 'confirmed');
+    assert.equal(lineStatus({ text: 'x', lowConf: true, reviewed: true }), 'confirmed');
+    assert.equal(lineStatus({ text: 'x' }), 'plain');
+  }],
+  ['reviewQueue lists lines that need checking, in paper order, with the reason', () => {
+    const exam = { labels: ['1', '14', '34 (a)'], answers: [
+      { lines: [{ id: 1, text: 'fine' }] },
+      { lines: [{ id: 2, text: 'unclear one', lowConf: true }, { id: 3, text: 'the chlorofill', flags: [{ word: 'chlorofill', status: 'kept' }] }] },
+      { lines: [{ id: 4, text: 'scribe', scribe: { status: 'pending' } }, { id: 5, text: 'checked', lowConf: true, reviewed: true }], rough: { lines: [{ id: 6, text: 'rough', lowConf: true }] } },
+    ] };
+    const q = reviewQueue(exam);
+    assert.deepEqual(q.map((x) => [x.id, x.label, x.reason.type]), [[2, '14', 'unclear'], [3, '14', 'word'], [4, '34 (a)', 'scribe']]);
+    assert.equal(q[1].reason.word, 'chlorofill');
+  }],
+);
+
+// ---------- 4b. soundcheck passport ----------
+tests.push(
+  ['soundcheck: checks run in order; a throwing check fails; summary counts', async () => {
+    const seen = [];
+    const results = await runChecks([
+      { id: 'a', title: 'A', run: async () => ({ status: 'pass', detail: 'ok' }) },
+      { id: 'b', title: 'B', fix: 'do X', run: async () => ({ status: 'warn', detail: 'hmm' }) },
+      { id: 'c', title: 'C', fix: 'do Y', run: async () => { throw new Error('boom'); } },
+    ], (r) => seen.push(`${r.id}:${r.status}`));
+    assert.deepEqual(seen, ['a:running', 'a:pass', 'b:running', 'b:warn', 'c:running', 'c:fail']);
+    assert.equal(results[2].fix, 'do Y');
+    assert.equal(results[0].fix, '');
+    const s = summarizeChecks(results);
+    assert.deepEqual([s.passed, s.warned, s.failed, s.ready], [1, 1, 1, false]);
+    assert.match(s.text, /^Not ready: 1 of 3 passed\. Fix: C$/);
+  }],
+  ['soundcheck: all passed / warnings only', () => {
+    const p = (id, status) => ({ id, title: id, status });
+    assert.equal(summarizeChecks([p('a', 'pass'), p('b', 'pass')]).text, 'Ready: 2 of 2 checks passed');
+    const w = summarizeChecks([p('a', 'pass'), p('Echo', 'warn')]);
+    assert.equal(w.ready, true);
+    assert.match(w.text, /warnings.*Echo/);
+  }],
+  ['soundcheck: microphone level, echo and dictation verdicts', () => {
+    assert.equal(heardSpeech([0.001, 0.002, 0.05]), true);
+    assert.equal(heardSpeech([0.001, 0.002]), false);
+    assert.ok(echoShare('Kalam echo check. Plants make food using sunlight.', ['plants make food using sunlight']) >= ECHO_LIMIT);
+    assert.ok(echoShare('Kalam echo check. Plants make food using sunlight.', ['hello']) < ECHO_LIMIT);
+    assert.equal(dictationMatch('Plants make food using sunlight', 'plants make food using sunlight'), 1);
+  }],
+);
+
+// ---------- 5. formulas ----------
+tests.push(
+  ['formula: the spec examples', () => {
+    const f = (s) => parseFormula(s).formula;
+    assert.equal(f('V equals I into R'), 'V = I × R');
+    assert.equal(f('x squared plus 2 x plus 1'), 'x² + 2x + 1');
+    assert.equal(f('a by b'), 'a / b');
+    assert.equal(f('square root of b squared minus 4 a c'), '√(b² − 4ac)');
+    assert.equal(f('V சமம் I பெருக்கல் R'), 'V = I × R');
+  }],
+  ['formula: more physics forms', () => {
+    const f = (s) => parseFormula(s).formula;
+    assert.equal(f('E is equal to m c squared'), 'E = mc²');
+    assert.equal(f('P equals V squared over R'), 'P = V² / R');
+    assert.equal(f('R equals rho l by A'), 'R = ρl / A');
+    assert.equal(f('x to the power n'), 'xⁿ');
+    assert.equal(f('open bracket a plus b close bracket squared'), '(a + b)²');
+    assert.equal(f('capital V equals capital I multiplied by capital R'), 'V = I × R');
+    assert.equal(f('x equals minus b'), 'x = −b');
+  }],
+  ['formula: read back in words, and ordinary sentences are not formulas', () => {
+    assert.equal(parseFormula('V equals I into R').words, 'V equals I times R');
+    assert.equal(parseFormula('square root of b squared minus 4 a c').words, 'square root of b squared minus 4 a c');
+    assert.equal(parseFormula('the heart has four chambers').ok, false);
+  }],
+);
+
+// ---------- 6. trained-scribe habits ----------
+tests.push(
+  ['homophones: "to" next to a number or unit asks about the number 2', () => {
+    assert.deepEqual(findHomophone('the voltage is to volts'), { kind: 'number', word: 'to', number: '2', index: 3 });
+    assert.equal(findHomophone('the current of too amperes').number, '2');
+    assert.equal(findHomophone('I went to the lab'), null);
+    assert.equal(findHomophone('their books are here'), null);
+  }],
+  ['homophones: Careful mode asks about the first listed homophone only', () => {
+    const h = findHomophone('their books are here', { careful: true });
+    assert.equal(h.word, 'their');
+    assert.deepEqual(h.options, ['there', "they're"]);
+  }],
+  ['names: an unknown capitalised word is offered for spelling once', () => {
+    assert.equal(findNameCandidate('The scientist Mendel studied peas'), 'Mendel');
+    assert.equal(findNameCandidate('The scientist Mendel studied peas', { offered: new Set(['mendel']) }), null);
+    assert.equal(findNameCandidate('Ohm law by Georg Ohm', { isKnown: (w) => ['ohm', 'georg'].includes(w.toLowerCase()) }), null);
+    assert.equal(findNameCandidate('Plants make food'), null); // the first word is always capitalised
+  }],
+);
+
+// ---------- 7. rough work ----------
+tests.push(
+  ['rough work: dictation goes to the rough area of the current question, and back', () => {
+    const exam = createExam({ name: 'K', medium: 'en', minutes: 30, paper: { subject: 'S', questions: [{ id: '1', label: '1' }, { id: '2', label: '2' }] } });
+    addLine(exam, 'answer line');
+    exam.inRough = true;
+    addLine(exam, 'V = 12, R = 4');
+    assert.deepEqual(exam.answers[0].lines.map((l) => l.text), ['answer line']);
+    assert.deepEqual(roughOf(exam).map((l) => l.text), ['V = 12, R = 4']);
+    deleteCurrentLine(exam); // delete works inside rough work
+    assert.equal(roughOf(exam).length, 0);
+    exam.inRough = false;
+    addLine(exam, 'second answer line');
+    assert.equal(exam.answers[0].lines.length, 2);
+  }],
+  ['rough work is covered by the fingerprint and never by the review queue', async () => {
+    const exam = createExam({ name: 'K', medium: 'en', minutes: 30, paper: { subject: 'S', questions: [{ id: '1', label: '1' }] } });
+    exam.inRough = true;
+    addLine(exam, 'scratch', { lowConf: true });
+    exam.inRough = false;
+    assert.equal(reviewQueue(exam).length, 0);
+    const p = { title: 'T', questions: [{ id: '1' }] };
+    const a = (await fingerprint(buildResult(exam, p))).sha256;
+    exam.answers[0].rough.lines[0].text = 'scratch 2';
+    assert.notEqual((await fingerprint(buildResult(exam, p))).sha256, a);
+  }],
+  ['new paragraph marks the next line', () => {
+    const exam = createExam({ name: 'K', medium: 'en', minutes: 30, paper: { subject: 'S', questions: [{ id: '1', label: '1' }] } });
+    addLine(exam, 'first');
+    exam.answers[0].nextParagraph = true;
+    addLine(exam, 'second');
+    assert.deepEqual(exam.answers[0].lines.map((l) => l.paragraph), [false, true]);
+    assert.equal(exam.answers[0].lines[1].events[0].type, 'dictated');
   }],
 );
 

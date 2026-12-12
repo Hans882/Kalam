@@ -328,3 +328,41 @@ kbd { font: inherit; font-weight: 700; padding: 1px 8px; border: 1px solid var(-
 .code-box .code { display: block; font: 800 3rem/1.2 ui-monospace, Consolas, monospace; letter-spacing: 0.08em; margin: 4px 0 8px; }
 .code-box a { color: #fff; }
 .code-box p { font-size: 0.9rem; }
+
+/* ---------- finale: exam mode, scribe check, rough work, review room ---------- */
+.mode-seg { grid-template-columns: 1fr 1fr; margin-bottom: 10px; }
+.mode-seg b { font-size: 0.95rem; }
+.scribe-panel { border-left: 6px solid var(--purple); }
+.scribe-student { list-style: none; padding: 0; margin: 0 0 10px; display: grid; gap: 4px; }
+.scribe-student li { padding: 6px 10px; border-radius: 8px; background: #f3f5fa; font-size: 1rem; }
+.scribe-student li.unsure { background: var(--flag-soft); }
+.scribe-student li.empty { background: transparent; color: var(--muted); }
+.scribe-field textarea { width: 100%; font: inherit; font-size: 1.1rem; padding: 10px 12px; border: 2px solid var(--purple); border-radius: 10px; resize: vertical; }
+.scribe-last { padding: 10px 12px; border-radius: 10px; background: #fff; border: 2px solid var(--line); margin-bottom: 10px; font-size: 1rem; }
+.scribe-last .said { color: var(--ok); }
+.scribe-last mark.diff { background: var(--flag); padding: 0 3px; border-radius: 4px; }
+.scribe-last del { color: var(--red); }
+.scribe-last ins { color: var(--ok); text-decoration: none; font-weight: 700; }
+.rough-panel { border: 2px dashed var(--line); background: #fcfcfd; }
+.review-panel { border: 3px solid var(--flag); }
+.review-line { font-size: 1.2rem; font-weight: 700; margin-bottom: 4px; }
+.lines li.status-needs_check { box-shadow: inset 4px 0 0 #e0a800; }
+.lines li .para-mark { color: var(--muted); margin-right: 6px; font-weight: 700; }
+.lines li.formula { font-family: "Cambria Math", "Segoe UI Symbol", serif; font-size: 1.2rem; }
+.pill[data-state=rough], .pill[data-state=formula], .pill[data-state=review], .pill[data-state=scribe] { background: var(--purple-soft); color: var(--purple); }
+/* soundcheck passport */
+.passport { border: 2px solid var(--brand-soft); border-radius: 12px; padding: 12px 14px; background: #fbfcff; }
+.passport-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 6px; }
+.passport-list li { display: grid; grid-template-columns: 26px minmax(0, 1fr); gap: 6px; font-size: 0.9rem; }
+.passport-list li .pc-title { font-weight: 700; }
+.passport-list li .pc-detail { color: var(--muted); font-size: 0.82rem; }
+.passport-list li .pc-fix { color: var(--red); font-size: 0.82rem; font-weight: 600; }
+.passport-list li.running .pc-title { color: var(--brand); }
+.meter { height: 12px; background: #e6e9f2; border-radius: 6px; overflow: hidden; margin: 8px 0; }
+.meter span { display: block; height: 100%; width: 0; background: var(--ok); transition: width 0.08s; }
+.passport-ask { background: var(--flag-soft); border-radius: 10px; padding: 8px 12px; margin-top: 8px; }
+.passport-ask p { font-weight: 700; margin-bottom: 6px; }
+.passport-summary { font-weight: 800; margin-top: 8px; }
+.passport-summary.ok { color: var(--ok); }
+.passport-summary.warn { color: #8a5a00; }
+.passport-summary.bad { color: var(--red); }
