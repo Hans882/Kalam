@@ -39,13 +39,61 @@ Then open **http://localhost:8080** in **desktop Google Chrome** and allow the m
 6. Sounds: a high beep means the command was understood. A double low beep means it was not. Replies are short on purpose: a command gets the beep and one or two words ("Deleted.", "Undone.").
 7. At the end Kalam says how many items the student confirmed and how many still need the invigilator.
 
+## Exam paper
+
+Kalam ships with a sample paper in the Tamil Nadu SSLC format (`app/data/paper.json`): sections with marks, three multiple-choice questions, two short questions and one either/or question (34 (a) OR 34 (b)).
+
+**Load a real paper.** On the setup screen open **Exam paper**, paste the paper or upload a `.txt` / `.json` file, and press **Check paper**. Kalam shows a preview (sections, numbers, marks, options, parts) and the count (*"6 questions, 12 marks"*), and lists any line it could not read with its line number. **Use this paper** saves it on this computer; **Use sample paper** goes back. **Read through once** reads every question aloud so the invigilator can check it before handing over. A resumed exam always keeps the paper it was started with.
+
+**Text format.** One item per line:
+
+```
+Section I [1 mark each]
+1. The unit of resistance is
+a) volt  b) ampere  c) ohm  d) watt
+Section II [2 marks each]
+14. What is photosynthesis?
+15. Define current. (2 marks)
+Section III [5 marks each]
+34. (a) Explain Ohm's law with its formula.
+OR
+(b) Name the parts of the human heart.
+```
+
+- `Section …` / `Part …` / `பகுதி …` starts a section; `[N marks each]` gives its marks.
+- `14.` or `14)` starts a question. A question can carry its own marks: `(2 marks)` or `[2]`. A question with no marks is accepted with a warning.
+- Options `a)`–`d)` can be on one line or one per line. `(a) … OR (b) …` (or `அல்லது`) is an either/or question.
+- A line without a number continues the line above (wrapped text). Pasted text in one language is used for every medium.
+
+**JSON format** (also accepted; the old flat `{ "questions": [...] }` format still loads):
+
+```json
+{ "board": "Tamil Nadu SSLC", "subject": "Science", "minutes": 30,
+  "sections": [
+    { "id": "I", "title": "Choose the correct answer", "marks_each": 1, "questions": [
+      { "id": "1", "type": "mcq", "marks": 1, "en": "The unit of resistance is", "ta": "மின்தடையின் அலகு",
+        "options": [ { "key": "a", "en": "volt", "ta": "வோல்ட்" }, { "key": "c", "en": "ohm", "ta": "ஓம்" } ] } ] },
+    { "id": "III", "title": "Answer in detail", "marks_each": 5, "questions": [
+      { "id": "34", "type": "choice", "marks": 5, "parts": [
+        { "key": "a", "en": "Explain Ohm's law with its formula.", "ta": "ஓம் விதியை அதன் சூத்திரத்துடன் விளக்குக." },
+        { "key": "b", "en": "Name the parts of the human heart.", "ta": "மனித இதயத்தின் பாகங்களைக் குறிப்பிடுக." } ] } ] } ] }
+```
+
+## Kalam's voice
+
+Kalam speaks English and romanised Tamil with an **Indian-accent voice** when one exists: an Indian English voice first, then a Hindi voice (it reads English with an Indian accent), then any English voice. The setup screen shows which voice is used and has a **Kalam's voice** choice with a **Hear it** button; the choice is remembered on this computer. In Tamil medium a Tamil voice is used if installed.
+
+Google's Chrome voices (for example *Google हिन्दी*) need the internet. If one fails, Kalam switches to a voice installed on the computer and repeats the sentence, so it is never silent. For an Indian accent that also works offline, install one in Windows: Settings → Time & language → Speech → Add voices → **English (India)** or **Hindi**, then restart Chrome.
+
 ## Command cheat sheet
 
 Each command is matched by keywords in Tamil script, romanised Tamil or English. Say **Kalam / கலாம்** first. The parser ignores filler (*please, konjam, pannunga, the, can you…*), accepts any word order, and tries every alternative the recogniser offers. "Kalam" is also found in the **middle** of a sentence: what came before is saved as a line, what follows is the command. If nothing matches, the whole sentence stays dictation (a name like "Dr. A.P.J. Abdul Kalam" is never a command).
 
 | What | Tamil | English |
 |---|---|---|
-| Read a question | கலாம், முதல் / இரண்டாவது / மூன்றாவது கேள்வி படிங்க · *Kalam, moonaavadhu kelvi padinga* | Kalam, read question one / two / three |
+| Read a question | கலாம், முதல் / இரண்டாவது / மூன்றாவது கேள்வி படிங்க · கலாம், 34-வது கேள்வி · *Kalam, 34-vadhu kelvi* | Kalam, read question one · Kalam, question 34. Uses the paper's own numbers and says the marks: *"Question 14, 2 marks. What is photosynthesis?"*; a multiple-choice question reads its options, an either/or reads both parts |
+| **Choose a part** (either/or) | கலாம், 34 b எழுதுறேன் · கலாம், பார்ட் பி · *Kalam, 34 b ezhudhuren* | Kalam, I'm answering 34 (b) · Kalam, part b. Dictation then goes to that part; the tab shows "Q34 (b)" |
+| **Multiple choice** | கலாம், ஆப்ஷன் c · கலாம், ஆப்ஷன் சி · *Kalam, opshan c* | Kalam, option c · Kalam, answer c. Writes "(c) ohm" (letter plus the option text in the exam medium) after *"C, ohm. Correct?"* and a yes |
 | Repeat question | கலாம், திரும்ப படிங்க · மறுபடியும் | Kalam, repeat · again · once more |
 | Slower / faster | கலாம், மெல்ல படிங்க / வேகமா படிங்க | Kalam, slower / faster (eight steps from slow to very fast; **remembered** for the next exam on this computer) |
 | **Where am I** | கலாம், நான் எங்க இருக்கேன்? | Kalam, where am I? → *"Question 3 of 5. 4 lines written. 12 minutes left."* |
@@ -58,13 +106,17 @@ Each command is matched by keywords in Tamil script, romanised Tamil or English.
 | New numbered point | கலாம், புது point | Kalam, new point |
 | Undo the last change | கலாம், undo | Kalam, undo (a deleted answer or N lines comes back in **one** undo) |
 | Spell a word | கலாம், spell … letters … கலாம், முடிஞ்சுது | Kalam, spell … "C H L O R O" … Kalam, done |
-| Next / previous question | கலாம், அடுத்த கேள்வி / முந்தைய கேள்வி | Kalam, next / previous question |
+| Next / previous question | கலாம், அடுத்த கேள்வி / முந்தைய கேள்வி | Kalam, next / previous question (an either/or is one question) |
 | Time left | கலாம், இன்னும் எவ்வளவு நேரம்? | Kalam, how much time is left? |
-| Unanswered questions | கலாம், எந்த கேள்வி பாக்கி? | Kalam, which questions are left? |
+| Unanswered questions | கலாம், எந்த கேள்வி பாக்கி? | Kalam, which questions are left? → *"Question 15, 2 marks, is empty."* |
 | Read my answer / all answers | கலாம், என் பதில் படிங்க / எல்லா பதிலையும் படிங்க | Kalam, read my answer / read all answers |
 | Stop reading (makes that line current) | கலாம், நில்லுங்க | Kalam, stop |
 | Help | கலாம், உதவி | Kalam, help (see below) |
 | Submit | கலாம், submit பண்ணுங்க | Kalam, submit. Kalam first offers to **read the whole answer script aloud**, then asks for confirmation. A command said while it reads (delete, replace…) stops the reading and cancels the submit. |
+
+**On a multiple-choice question only an option is accepted.** Whatever she says (without "Kalam") is matched to an option: a letter (*"c"*, *"see"*, *"சி"*, *"option c"*) or the option text (*"ohm"*, *"ஓம்"*, *"the answer is ohm"*), using every guess the recogniser offers. Kalam reads it back (*"C, ohm. Correct?"*) and writes `(c) ohm` on a yes. Anything that is not an option writes nothing: *"Say A, B, C or D."* An ambiguous word ("atrium" when the options are right and left atrium) is not taken as an answer.
+
+**At submit**, if both parts of an either/or have answers, Kalam asks *"34 A and B both answered. Count A? No counts B."* and records her choice (`choice_counted` in the history; the PDF marks the parts "counts" / "not counted"). Then it names every empty question with its marks before asking to submit.
 
 **Deleting asks first.** *"Delete the whole answer to question 2, 4 lines?"* (or *"Delete the last 3 lines of question 2?"*). Yes deletes; the deletion is a single undo step and is recorded in the verification history as `deleted_answer` / `deleted_lines`.
 

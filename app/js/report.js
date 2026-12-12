@@ -14,11 +14,13 @@ const OUTCOMES = {
   reheard: 'reheard', // student rejected the sentence and said it again
   kept_unconfirmed: 'keptUnconfirmed', // flagged word kept as spoken, nobody confirmed
   unverified_low_confidence: 'unverified', // uncertain sentence nobody confirmed
+  option_chosen: 'optionChosen', // multiple-choice answer read back and confirmed
+  choice_counted: 'choiceCounted', // both parts of an either/or answered; the student chose which counts
 };
 
 /** Count history outcomes. */
 export function countOutcomes(history) {
-  const c = { confirmed: 0, spelled: 0, replaced: 0, deleted: 0, deletedAnswer: 0, deletedLines: 0, verified: 0, alternativeChosen: 0, reheard: 0, keptUnconfirmed: 0, unverified: 0 };
+  const c = { confirmed: 0, spelled: 0, replaced: 0, deleted: 0, deletedAnswer: 0, deletedLines: 0, verified: 0, alternativeChosen: 0, reheard: 0, keptUnconfirmed: 0, unverified: 0, optionChosen: 0, choiceCounted: 0 };
   for (const h of history || []) if (OUTCOMES[h.outcome]) c[OUTCOMES[h.outcome]]++;
   return c;
 }
@@ -31,10 +33,10 @@ export function countOutcomes(history) {
 export function needsReview(exam) {
   const out = [];
   exam.answers.forEach((a, q) => a.lines.forEach((l, i) => {
-    if (l.lowConf && !l.verified) out.push({ q: q + 1, line: i + 1, reason: 'Recogniser was unsure and the sentence was not confirmed', text: l.text });
+    if (l.lowConf && !l.verified) out.push({ q: (exam.labels && exam.labels[q]) || q + 1, line: i + 1, reason: 'Recogniser was unsure and the sentence was not confirmed', text: l.text });
     for (const f of l.flags || []) {
       if ((f.status === 'pending' || f.status === 'kept') && findWord(l.text, f.word) !== -1) {
-        out.push({ q: q + 1, line: i + 1, reason: `Technical word "${f.word}" kept as spoken (possible: ${f.suggestion})`, text: l.text });
+        out.push({ q: (exam.labels && exam.labels[q]) || q + 1, line: i + 1, reason: `Technical word "${f.word}" kept as spoken (possible: ${f.suggestion})`, text: l.text });
       }
     }
   }));
@@ -46,7 +48,7 @@ export function summarize(exam) {
   const counts = countOutcomes(exam.history);
   const review = needsReview(exam);
   const lines = exam.answers.reduce((n, a) => n + a.lines.length, 0);
-  const confirmedByStudent = counts.confirmed + counts.spelled + counts.verified + counts.alternativeChosen + counts.replaced;
+  const confirmedByStudent = counts.confirmed + counts.spelled + counts.verified + counts.alternativeChosen + counts.replaced + counts.optionChosen;
   return { counts, review, lines, answered: exam.answers.filter((a) => a.lines.length).length, confirmedByStudent };
 }
 
@@ -64,6 +66,8 @@ export function summaryText(s) {
   if (c.deletedAnswer) parts.push(`${pl(c.deletedAnswer, 'whole answer')} cleared`);
   if (c.deletedLines) parts.push(`${pl(c.deletedLines, 'multi-line deletion')}`);
   if (c.reheard) parts.push(`${pl(c.reheard, 'sentence')} rejected and re-dictated`);
+  if (c.optionChosen) parts.push(`${pl(c.optionChosen, 'multiple-choice answer')} confirmed`);
+  if (c.choiceCounted) parts.push(`${pl(c.choiceCounted, 'either/or choice')} made by the student`);
   const done = parts.length ? parts.join(', ') : 'No edits or confirmations were needed';
   const n = s.review.length;
   return `${done}. ${n ? `${pl(n, 'item')} ${n === 1 ? 'needs' : 'need'} the invigilator's review.` : 'Nothing needs review.'}`;

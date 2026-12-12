@@ -1,5 +1,6 @@
 // main.js — boot, screen switching, command execution and wiring.
-import { createExam, answer, currentLine, findLine, pushUndo, undo, deleteCurrentLine, deleteAnswerLines, deleteLastLines, addHistory, unanswered, pointNumbers, pruneFlags } from './state.js';
+import { createExam, answer, currentLine, findLine, pushUndo, undo, deleteCurrentLine, deleteAnswerLines, deleteLastLines, addHistory, pointNumbers, pruneFlags, addLine, qLabel } from './state.js';
+import { normalizePaper, loadPaper, paperStats, questionGroups, findSlot, groupOf, unansweredGroups, doubleAnswered, matchOption } from './paper.js';
 import { setAliases, hasWakeWord, parseYesNo } from './commands.js';
 import { createHelp } from './help.js';
 import { createGuide } from './guide.js';
@@ -20,7 +21,10 @@ const DEV = params.get('dev') === '1';
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
-let paper = null;
+let paper = null; // the paper in use (normalised: sections + flat answer slots, see paper.js)
+let samplePaper = null;
+let pendingPaper = null; // checked in the Load paper panel, not yet in use
+const PAPER_KEY = 'kalam.paper.v1';
 let glossaryIndex = [];
 let exam = null;
 let finishedExam = null;
@@ -52,6 +56,7 @@ const WINDOW_MS = 6000;
 const speaker = createSpeaker({
   onSpoken: (text) => { $('live').textContent = text; $('caption').textContent = text; const gc = $('guide-caption'); if (gc) gc.textContent = text; log(`Kalam: ${text}`); },
   onStateChange: (speaking) => { if (!speaking) lastSpeechAt = Date.now(); renderStatus(); },
+  onVoiceFallback: (from, to) => log(`Voice ${from} did not work (no internet?): now using ${to}`),
 });
 const say = (prompt) => speaker.speak(prompt[speaker.mode] ?? prompt.en);
 const help = createHelp({ say });
@@ -91,6 +96,17 @@ const dict = createDictation({
   heard: recordHeard,
   commandWindowOpen: () => Date.now() < windowUntil,
   closeCommandWindow: () => closeWindow(),
+  // On a multiple-choice question, what she says is matched to an option. true = handled (nothing is written as free text).
+  answerMcq: (text, alts) => {
+    const s = paper && exam && slotOf();
+    if (!s || s.type !== 'mcq') return false;
+    const m = matchOption(s, [text, ...alts.map((a) => a && a.transcript)].filter(Boolean));
+    if (m) { log(`Option heard: ${m.key} (by ${m.by}) from "${text}"`); chooseOption(m.key); } else {
+      log(`Not an option: "${text}"`);
+      say(P.sayAnOption(s.options.map((o) => o.key)));
+    }
+    return true;
+  },
   // "Kalam" said on its own: the next thing said is the command
   armCommand: () => {
     sounds.beep();
@@ -121,13 +137,16 @@ async function boot() {
   const [p, g, common, aliases] = await Promise.all(['paper', 'glossary', 'common-words', 'aliases'].map((n) => fetch(`data/${n}.json`).then((r) => r.json())));
   setAliases(aliases);
   speaker.setRate(loadRate(store));
-  paper = p;
+  samplePaper = normalizePaper(p);
+  paper = savedPaper() || samplePaper;
   glossaryIndex = buildIndex(g, common);
   const urlMin = parseInt(params.get('minutes'), 10);
   $('in-minutes').value = urlMin > 0 ? urlMin : paper.minutes;
-  $('paper-info').textContent = `${paper.subject} · ${paper.questions.length} questions`;
+  showPaperInfo();
+  setupPaperPanel();
   browserCheck();
   await speaker.ready();
+  setupVoicePicker();
   voiceCheck();
   recModeCheck();
   $('in-recmode').addEventListener('change', recModeCheck);
@@ -154,6 +173,91 @@ async function boot() {
 // Paste the YouTube demo link here (leave empty to hide it from the browser notice).
 const DEMO_VIDEO = 'https://www.youtube.com/watch?v=_G050ObF0zA';
 
+// ---------------- exam paper: load, check, preview (invigilator) ----------------
+function savedPaper() {
+  try {
+    const raw = store && store.getItem(PAPER_KEY);
+    return raw ? normalizePaper(JSON.parse(raw)) : null;
+  } catch { return null; }
+}
+const pl = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+function showPaperInfo() {
+  const s = paperStats(paper);
+  $('paper-info').textContent = `${paper.title} · ${pl(s.questions, 'question')}, ${pl(s.marks, 'mark')}`;
+  $('paper-name').textContent = paper === samplePaper ? 'sample paper' : paper.title;
+}
+
+/** The preview of a paper: count, then each section with its questions, marks, options and parts. */
+function paperPreviewHtml(p, warnings = []) {
+  const s = paperStats(p);
+  const t = (x) => esc(x.en || x.ta);
+  const body = p.sections.map((sec) => `${sec.id || sec.title ? `<div class="pv-sec">${esc([sec.id && `Section ${sec.id}`, sec.title].filter(Boolean).join(' · '))}${sec.marks_each != null ? `<span class="pv-marks">${pl(sec.marks_each, 'mark')} each</span>` : ''}</div>` : ''}<ol>${
+    sec.questions.map((q) => `<li><b>${esc(q.id)}.</b> ${q.parts ? 'Either / or' : t(q)}<span class="pv-marks">${q.marks == null ? 'no marks given' : pl(q.marks, 'mark')}</span>${
+      q.options ? `<div class="pv-sub">${q.options.map((o) => `(${esc(o.key)}) ${t(o)}`).join(' &nbsp; ')}</div>` : ''}${
+      q.parts ? q.parts.map((pt) => `<div class="pv-sub">(${esc(pt.key)}) ${t(pt)}</div>`).join('<div class="pv-sub">OR</div>') : ''}</li>`).join('')}</ol>`).join('');
+  return `<div class="pv-count">${esc(p.title)}: ${pl(s.questions, 'question')}, ${pl(s.marks, 'mark')}</div>${body}${warnings.map((w) => `<div class="pv-warn">${esc(w)}</div>`).join('')}`;
+}
+
+function setupPaperPanel() {
+  const errBox = $('paper-errors');
+  const preview = $('paper-preview');
+  const useBtn = $('paper-use');
+  preview.innerHTML = paperPreviewHtml(paper);
+  const check = () => {
+    const { paper: p, errors, warnings } = loadPaper($('paper-text').value);
+    errBox.hidden = !errors.length;
+    errBox.innerHTML = errors.length ? `Could not read ${pl(errors.length, 'line')}:<ul>${errors.map((e) => `<li>${e.line ? `Line ${e.line}: ` : ''}${esc(e.text ? `"${e.text}" — ` : '')}${esc(e.reason)}</li>`).join('')}</ul>` : '';
+    pendingPaper = p;
+    useBtn.hidden = !p;
+    preview.innerHTML = p ? paperPreviewHtml(p, warnings) : '';
+  };
+  $('paper-check').onclick = check;
+  $('paper-file').onchange = async (e) => {
+    const f = e.target.files && e.target.files[0];
+    if (!f) return;
+    $('paper-text').value = await f.text();
+    e.target.value = '';
+    check();
+  };
+  useBtn.onclick = () => {
+    if (!pendingPaper) return;
+    paper = pendingPaper;
+    pendingPaper = null;
+    try { store && store.setItem(PAPER_KEY, JSON.stringify(paper)); } catch { /* storage full: still used for this session */ }
+    useBtn.hidden = true;
+    if (paper.minutes && !(parseInt(params.get('minutes'), 10) > 0)) $('in-minutes').value = paper.minutes;
+    showPaperInfo();
+    preview.innerHTML = paperPreviewHtml(paper);
+    log(`Paper loaded: ${paper.title}`);
+  };
+  $('paper-sample').onclick = () => {
+    paper = samplePaper;
+    pendingPaper = null;
+    try { store && store.removeItem(PAPER_KEY); } catch { /* ignore */ }
+    errBox.hidden = true;
+    useBtn.hidden = true;
+    showPaperInfo();
+    preview.innerHTML = paperPreviewHtml(paper);
+  };
+  let reading = false;
+  $('paper-readthrough').onclick = async () => {
+    const btn = $('paper-readthrough');
+    if (reading) { reading = false; speaker.stop(); btn.textContent = 'Read through once'; return; }
+    sounds.unlockAudio();
+    reading = true;
+    btn.textContent = 'Stop reading';
+    speaker.configure(medium());
+    const p = pendingPaper || paper;
+    for (const g of questionGroups(p)) {
+      if (!reading) break;
+      const r = await sayQuestionGroup(p, g, null);
+      if (!r || r.cancelled) break;
+    }
+    reading = false;
+    btn.textContent = 'Read through once';
+  };
+}
+
 function browserCheck() {
   const ua = navigator.userAgent;
   const chrome = !!window.chrome && /Chrome\//.test(ua) && !/Edg\/|OPR\/|SamsungBrowser|YaBrowser/.test(ua) && !/Mobile|Android/.test(ua) && !navigator.brave;
@@ -174,12 +278,36 @@ function browserCheck() {
   }
 }
 
+const VOICE_KEY = 'kalam.voice.v1';
 function voiceCheck() {
   const v = speaker.voiceInfo();
+  const indian = v.enIN ? 'Indian English voice installed' : v.hindi ? `Indian accent: using ${v.hindi.name}` : v.en ? 'No Indian voice: using US/UK English' : 'No English voice';
   $('voice-check').innerHTML = `
     <li class="${v.tamil ? 'ok' : 'bad'}" title="${esc(v.tamil ? v.tamil.name : '')}">Tamil voice: ${v.tamil ? 'installed' : 'not installed'}</li>
-    <li class="${v.enIN ? 'ok' : 'bad'}" title="${esc((v.enIN || v.en || {}).name || '')}">Indian English voice: ${v.enIN ? 'installed' : v.en ? 'using US/UK English' : 'none'}</li>`;
+    <li class="${v.enIN || v.hindi ? 'ok' : 'bad'}" title="${esc((v.english || {}).name || '')}">${esc(indian)}</li>`;
   $('voice-warning').hidden = !(medium() === 'ta' && !v.tamil);
+  // Kalam's voice: automatic (Indian English, then Hindi, then any English), or the invigilator's pick (remembered)
+  const sel = $('in-voice');
+  const saved = (store && store.getItem(VOICE_KEY)) || '';
+  const list = speaker.listVoices();
+  sel.innerHTML = `<option value="">Automatic${v.english ? ` (${esc(v.english.name)})` : ''}</option>`
+    + list.map((x) => `<option value="${esc(x.uri)}">${esc(x.name)} · ${esc(x.kind)}</option>`).join('');
+  sel.value = list.some((x) => x.uri === saved) ? saved : '';
+  speaker.setPreferredVoice(sel.value);
+  // Google's Chrome voices need the internet; an installed Indian voice keeps the accent if the Wi-Fi drops
+  $('voice-install-tip').hidden = speaker.listVoices().some((x) => x.local && (x.kind === 'Indian English' || x.kind.startsWith('Hindi')));
+}
+function setupVoicePicker() {
+  $('in-voice').addEventListener('change', (e) => {
+    try { store && store.setItem(VOICE_KEY, e.target.value); } catch { /* ignore */ }
+    speaker.setPreferredVoice(e.target.value);
+  });
+  $('btn-voice-try').onclick = () => {
+    sounds.unlockAudio();
+    speaker.stop();
+    speaker.configure(medium());
+    say({ ta: 'வணக்கம். நான் Kalam. கேள்வி ஒன்று. மின்தடையின் அலகு.', roman: 'Vanakkam. Naan Kalam. Kelvi onnu. Minthadaiyin alagu.', en: 'Hello. I am Kalam. Question 14, 2 marks. What is photosynthesis?' });
+  };
 }
 
 async function recModeCheck() {
@@ -271,6 +399,8 @@ function stopMicTest() {
 function resumeCheck() {
   const saved = loadExam();
   if (!saved) return;
+  // An exam saved before papers were stored with it can only resume on a paper with the same number of answers.
+  if (!saved.paper && saved.answers.length !== paper.questions.length) { clearExam(); return; }
   $('resume-box').hidden = false;
   $('resume-text').textContent = `Resume previous exam for ${saved.name}? (${formatTime(saved.remainingSec)} left, last saved ${new Date(saved.savedAt).toLocaleTimeString()})`;
   $('btn-resume-yes').onclick = () => startExam(saved);
@@ -342,7 +472,7 @@ async function guidedStart() {
   speaker.configure('en'); // the first question ("Tamil or English?") is asked in an Indian English voice
   if (!(await ensureRecMode('en'))) return abortGuide();
   startGuideRec('en-IN', recLocal);
-  const res = await guide.run({ medium: medium(), questions: paper.questions.length, minutes: parseInt($('in-minutes').value, 10) || paper.minutes });
+  const res = await guide.run({ medium: medium(), questions: paperStats(paper).questions, minutes: parseInt($('in-minutes').value, 10) || paper.minutes });
   if (guideRec) { guideRec.stop(); guideRec = null; }
   if (!res.start) return abortGuide();
   setMediumRadio(res.medium);
@@ -384,6 +514,7 @@ async function startExam(resumed = null) {
   requestFs();
   const m = resumed ? resumed.medium : medium();
   if (!(await ensureRecMode(m))) { exitFs(); return; }
+  if (resumed && resumed.paper) paper = resumed.paper; // a resumed exam keeps the paper it was started with
   const minutes = Math.min(180, Math.max(1, parseInt($('in-minutes').value, 10) || paper.minutes));
   exam = resumed || createExam({
     name: $('in-name').value.trim() || 'Student', medium: m, minutes, paper,
@@ -423,8 +554,8 @@ async function startExam(resumed = null) {
   renderExam();
   save();
   await say(resumed
-    ? P.welcomeBack(exam.name, exam.q + 1, Math.ceil(exam.remainingSec / 60))
-    : P.welcome(exam.name, paper.short || paper.subject, paper.questions.length, exam.minutes));
+    ? P.welcomeBack(exam.name, qLabel(exam), Math.ceil(exam.remainingSec / 60))
+    : P.welcome(exam.name, paper.short || paper.subject, paperStats(paper).questions, exam.minutes));
   // The student should not need a first command: read the current question straight away.
   if (phase === 'exam' && !paused) await readQuestion();
 }
@@ -477,6 +608,7 @@ function friendlyDecision(d = '') {
   if (d.startsWith('command:')) return `command: ${d.slice(8).split(' ')[0].toLowerCase().replace(/_/g, ' ')}`;
   if (d === 'no-match') return 'heard "Kalam" but no command matched';
   if (d === 'noise') return 'too unclear, not written';
+  if (d === 'mcq answer') return 'checked against the options (multiple choice)';
   if (d.startsWith('wake word only')) return 'listening for your command…';
   if (d.startsWith('dictation')) return 'written as answer';
   return d;
@@ -657,13 +789,107 @@ async function finishExam(reason) {
 
 // ---------------- commands ----------------
 const qText = (q) => ({ ta: q.ta, roman: q.roman || q.en, en: q.en });
-const readQuestion = () => say(P.question(exam.q + 1, qText(paper.questions[exam.q])));
+const slotOf = (i = exam.q) => paper.questions[i];
+const chosen = () => { if (!exam.chosen) exam.chosen = {}; return exam.chosen; };
 
-function goQuestion(i) {
-  if (i < 0 || i >= paper.questions.length || Number.isNaN(i)) return say(P.noSuchQ());
+/**
+ * Speak one paper question: its number and marks, then the options (MCQ) or both parts (either/or).
+ * `part`: an either/or part already chosen, so only that part is read. Resolves with the last say() result.
+ */
+async function sayQuestionGroup(p, g, part) {
+  const first = p.questions[g.slots[0]];
+  if (first.type === 'choice') {
+    if (part) {
+      const s = p.questions[g.slots.find((i) => p.questions[i].part === part)];
+      return say(P.questionMarks(s.label, s.marks, qText(s)));
+    }
+    let r = await say(P.choiceIntro(first.id, first.marks));
+    for (const i of g.slots) {
+      if (r.cancelled) return r;
+      r = await say(P.lettered(p.questions[i].part, qText(p.questions[i])));
+    }
+    return r;
+  }
+  let r = await say(P.questionMarks(first.label, first.marks, qText(first)));
+  for (const o of first.options || []) {
+    if (r.cancelled) return r;
+    r = await say(P.lettered(o.key, qText(o)));
+  }
+  return r;
+}
+
+/** Read the current question. For an either/or with no part chosen yet, say how to choose. */
+async function readQuestion() {
+  const s = slotOf();
+  const g = questionGroups(paper)[groupOf(paper, exam.q)];
+  const part = s.type === 'choice' ? chosen()[s.id] || null : null;
+  const r = await sayQuestionGroup(paper, g, part);
+  if (s.type === 'choice' && !part && !r.cancelled) return say(P.choosePartHint(s.id));
+  return r;
+}
+
+/** "Kalam, question 34" / "question 34 b": go to that paper number (and part). */
+function goToQuestion(n, part = null) {
+  const id = String(n);
+  if (n == null || findSlot(paper, id) < 0) return say(P.noSuchQNum(n));
+  let i = findSlot(paper, id, null, chosen()[id]);
+  if (part && slotOf(i).type === 'choice') {
+    const j = findSlot(paper, id, part);
+    if (j < 0) return say(P.noPart(id, part));
+    chosen()[id] = part;
+    i = j;
+  }
   exam.q = i;
   changed();
   return readQuestion();
+}
+
+/** Next / previous paper question (an either/or is one question, whichever part is chosen). */
+function moveQuestion(dir) {
+  const groups = questionGroups(paper);
+  const g = groupOf(paper, exam.q) + dir;
+  if (g < 0) return say(P.firstQ());
+  if (g >= groups.length) return say(P.lastQ());
+  const id = groups[g].id;
+  exam.q = findSlot(paper, id, null, chosen()[id]);
+  changed();
+  return readQuestion();
+}
+
+/** "Kalam, I'm answering 34 b" / "part b": dictation now goes to that part. */
+function choosePart(n, part) {
+  const id = n == null ? slotOf().id : String(n);
+  if (findSlot(paper, id) < 0) return say(P.noSuchQNum(id));
+  if (slotOf(findSlot(paper, id)).type !== 'choice') return say(P.notChoice());
+  const i = findSlot(paper, id, part);
+  if (i < 0) return say(P.noPart(id, part));
+  chosen()[id] = part;
+  exam.q = i;
+  log(`Answering ${slotOf(i).label}`);
+  changed();
+  return say(P.partChosen(slotOf(i).label));
+}
+
+/** "Kalam, option c": write "(c) ohm" (option text in the exam medium) after the student confirms it. */
+async function chooseOption(key) {
+  const s = slotOf();
+  if (s.type !== 'mcq') return say(P.notMcq());
+  const opt = s.options.find((o) => o.key === key);
+  if (!opt) return say(P.noOption(key));
+  const q = exam.q;
+  const text = `(${opt.key}) ${exam.medium === 'ta' ? opt.ta : opt.en}`;
+  const r = await dict.ask(P.optionConfirm(opt.key, qText(opt)), 'destructive');
+  if (r.answer !== 'yes') return r.answer === 'cancel' ? null : say(P.cancelled());
+  pushUndo(exam, 'choose option');
+  exam.q = q;
+  const a = answer(exam);
+  a.lines = [];
+  a.cursor = -1;
+  a.option = opt.key;
+  addLine(exam, text, { option: opt.key, verified: true });
+  addHistory(exam, { line: 1, heard: `option ${opt.key}`, suggestion: text, outcome: 'option_chosen' });
+  changed();
+  return say(P.optionSaved());
 }
 
 /** Read lines one by one; remembers which line is being read so "stop" can make it current. */
@@ -682,11 +908,17 @@ const allIdx = (q) => exam.answers[q].lines.map((_, i) => i);
 
 /** Read every answer aloud. Resolves true if it reached the end, false if the student interrupted. */
 async function readAll() {
-  for (let q = 0; q < paper.questions.length; q++) {
-    const r = await say(P.questionHeader(q + 1));
-    if (r.cancelled) return false;
-    if (!exam.answers[q].lines.length) { if ((await say(P.answerEmpty(q + 1))).cancelled) return false; continue; }
-    if (!(await readLines(q, allIdx(q), true))) return false;
+  for (const g of questionGroups(paper)) {
+    // an either/or: read the parts that have answers; if none does, say the question is empty once
+    const answered = g.slots.filter((q) => exam.answers[q].lines.length);
+    if (!answered.length) {
+      if ((await say(P.answerEmpty(g.id))).cancelled) return false;
+      continue;
+    }
+    for (const q of answered) {
+      if ((await say(P.questionHeader(slotOf(q).label))).cancelled) return false;
+      if (!(await readLines(q, allIdx(q), true))) return false;
+    }
   }
   return true;
 }
@@ -754,12 +986,12 @@ async function deleteAnswer() {
   const q = exam.q;
   const k = exam.answers[q].lines.length;
   if (!k) return say(P.noLine());
-  const r = await dict.ask(P.deleteAnswerConfirm(q + 1, k), 'destructive');
+  const r = await dict.ask(P.deleteAnswerConfirm(qLabel(exam, q), k), 'destructive');
   if (r.answer !== 'yes') return r.answer === 'cancel' ? null : say(P.cancelled());
   exam.q = q;
   const removed = deleteAnswerLines(exam, q);
   if (!removed.length) return say(P.noLine());
-  addHistory(exam, { question: q + 1, line: 0, heard: removed.map((l) => l.text).join(' / '), suggestion: '', outcome: 'deleted_answer', count: removed.length });
+  addHistory(exam, { question: qLabel(exam, q), line: 0, heard: removed.map((l) => l.text).join(' / '), suggestion: '', outcome: 'deleted_answer', count: removed.length });
   changed();
   return say(P.deletedAnswer());
 }
@@ -770,26 +1002,41 @@ async function deleteLines(n) {
   const k = exam.answers[q].lines.length;
   if (!k) return say(P.noLine());
   if (n > k) return say(P.notEnoughLines(k));
-  const r = await dict.ask(P.deleteLinesConfirm(q + 1, n), 'destructive');
+  const r = await dict.ask(P.deleteLinesConfirm(qLabel(exam, q), n), 'destructive');
   if (r.answer !== 'yes') return r.answer === 'cancel' ? null : say(P.cancelled());
   exam.q = q;
   const removed = deleteLastLines(exam, n, q);
   if (!removed) return say(P.notEnoughLines(exam.answers[q].lines.length));
-  addHistory(exam, { question: q + 1, line: k - n + 1, heard: removed.map((l) => l.text).join(' / '), suggestion: '', outcome: 'deleted_lines', count: removed.length });
+  addHistory(exam, { question: qLabel(exam, q), line: k - n + 1, heard: removed.map((l) => l.text).join(' / '), suggestion: '', outcome: 'deleted_lines', count: removed.length });
   changed();
   return say(P.deletedLines(n));
 }
 
 async function submit() {
-  const empty = unanswered(exam);
-  const total = paper.questions.length;
+  const empty = unansweredGroups(paper, exam.answers);
+  const total = questionGroups(paper).length;
   // Offer to read the whole script first, so the student can review and fix it before it is final.
   if (empty.length < total) {
     const rv = await dict.ask(P.submitReview(), 'destructive');
     if (rv.answer === 'cancel') return; // a command (e.g. delete, replace) interrupted: nothing is submitted
     if (rv.answer === 'yes' && !(await readAll())) return; // interrupted while reading: student can fix, then submit again
   }
-  const r = await dict.ask(P.submitSummary(total - empty.length, total, empty), 'destructive');
+  // Either/or questions where she wrote both parts: she decides which one counts (yes = A, no = B).
+  if (!exam.counted) exam.counted = {};
+  for (const d of doubleAnswered(paper, exam.answers)) {
+    if (exam.counted[d.id] && d.parts.includes(exam.counted[d.id])) continue;
+    const c = await dict.ask(P.bothAnswered(d.id), 'destructive');
+    if (c.answer === 'cancel') return;
+    if (c.answer !== 'yes' && c.answer !== 'no') { log(`No choice made for ${d.id}: both parts kept`); continue; }
+    const part = c.answer === 'yes' ? d.parts[0] : d.parts[1];
+    const label = `${d.id} (${part})`;
+    exam.counted[d.id] = part;
+    addHistory(exam, { question: d.id, line: 0, heard: `${d.id}: parts ${d.parts.join(' and ')} answered`, suggestion: label, outcome: 'choice_counted' });
+    save();
+    await say(P.partCounts(label));
+  }
+  if (empty.length) await say(P.emptyWithMarks(empty)); // "Question 15, 2 marks, is empty."
+  const r = await dict.ask(P.submitSummary(total - empty.length, total, []), 'destructive');
   if (r.answer === 'yes') return finishExam('submit');
   if (r.answer !== 'cancel') return say(P.continueExam());
 }
@@ -826,7 +1073,9 @@ async function execute(cmd, raw) {
   if (speaker.isSpeaking()) speaker.stop();
   const a = answer(exam);
   switch (cmd.intent) {
-    case 'READ_QUESTION': return goQuestion(cmd.n - 1);
+    case 'READ_QUESTION': return goToQuestion(cmd.n, cmd.part);
+    case 'CHOOSE_PART': return choosePart(cmd.n ?? null, cmd.part);
+    case 'OPTION': return chooseOption(cmd.option);
     case 'REPEAT': return readQuestion();
     case 'SLOWER': return changeRate(-1);
     case 'FASTER': return changeRate(1);
@@ -847,11 +1096,11 @@ async function execute(cmd, raw) {
       changed();
       return say(P.undone());
     }
-    case 'NEXT_Q': return exam.q >= paper.questions.length - 1 ? say(P.lastQ()) : goQuestion(exam.q + 1);
-    case 'PREV_Q': return exam.q <= 0 ? say(P.firstQ()) : goQuestion(exam.q - 1);
+    case 'NEXT_Q': return moveQuestion(1);
+    case 'PREV_Q': return moveQuestion(-1);
     case 'TIME_LEFT': return say(P.timeLeft(Math.max(1, Math.ceil(timer.remaining / 60))));
-    case 'WHERE_AM_I': return say(P.whereAmI(exam.q + 1, paper.questions.length, a.lines.length, Math.max(1, Math.ceil(timer.remaining / 60))));
-    case 'PENDING': { const e = unanswered(exam); return say(e.length ? P.pending(e) : P.allAnswered()); }
+    case 'WHERE_AM_I': return say(P.whereAmI(qLabel(exam), paperStats(paper).questions, a.lines.length, Math.max(1, Math.ceil(timer.remaining / 60))));
+    case 'PENDING': { const e = unansweredGroups(paper, exam.answers); return say(e.length ? P.emptyWithMarks(e) : P.allAnswered()); }
     case 'READ_ANSWER': return a.lines.length ? readLines(exam.q, allIdx(exam.q), true) : say(P.noLine());
     case 'READ_ALL': return readAll();
     case 'SPELL': return spellCommand();
@@ -900,13 +1149,31 @@ function renderExam() {
   const a = answer(exam);
   const q = paper.questions[exam.q];
   $('t-name').textContent = exam.name;
-  $('t-q').textContent = `Question ${exam.q + 1} of ${paper.questions.length}`;
-  $('tabs').innerHTML = paper.questions.map((_, i) => {
-    const done = exam.answers[i].lines.length > 0;
-    return `<span class="tab${i === exam.q ? ' active' : ''}${done ? ' done' : ''}">${done ? '✓ ' : ''}Q${i + 1}</span>`;
+  const groups = questionGroups(paper);
+  const ch = chosen();
+  const mt = (x) => (exam.medium === 'ta' ? x.ta : x.en);
+  $('t-q').textContent = `Question ${q.label}${q.marks != null ? ` · ${pl(q.marks, 'mark')}` : ''} · ${groups.length} questions`;
+  // One tab per paper question; an either/or shows the part being answered ("34 (b)").
+  $('tabs').innerHTML = groups.map((g) => {
+    const done = g.slots.some((i) => exam.answers[i].lines.length > 0);
+    const active = g.slots.includes(exam.q);
+    const name = g.type === 'choice' && (active || ch[g.id]) ? slotOf(active ? exam.q : findSlot(paper, g.id, ch[g.id])).label : g.id;
+    return `<span class="tab${active ? ' active' : ''}${done ? ' done' : ''}">${done ? '✓ ' : ''}Q${esc(name)}</span>`;
   }).join('');
-  $('q-label').textContent = `Question ${exam.q + 1}`;
-  $('q-text').textContent = exam.medium === 'ta' ? q.ta : q.en;
+  $('q-label').innerHTML = `Question ${esc(q.label)}${q.marks != null ? `<span class="q-meta">${pl(q.marks, 'mark')}</span>` : ''}${q.sectionTitle ? `<span class="q-meta">· ${esc(q.sectionTitle)}</span>` : ''}`;
+  $('q-text').textContent = mt(q);
+  const opts = $('q-options');
+  if (q.type === 'mcq') {
+    opts.innerHTML = q.options.map((o) => `<li class="${a.option === o.key ? 'chosen' : ''}"><b>(${esc(o.key)})</b>${esc(mt(o))}</li>`).join('');
+  } else if (q.type === 'choice') {
+    // both parts, with the one being answered highlighted
+    opts.innerHTML = groups[groupOf(paper, exam.q)].slots.map((i) => {
+      const s = slotOf(i);
+      return `<li class="${i === exam.q && ch[s.id] ? 'chosen' : ch[s.id] ? 'dim' : ''}"><b>(${esc(s.part)})</b>${esc(mt(s))}</li>`;
+    }).join('');
+    $('q-text').textContent = ch[q.id] ? `Answering (${q.part})` : 'Answer either (a) or (b)';
+  } else opts.innerHTML = '';
+  opts.hidden = !opts.innerHTML;
   const pts = pointNumbers(a.lines);
   $('lines').innerHTML = a.lines.map((l, i) => `<li class="${i === a.cursor ? 'current' : ''}${l.lowConf ? ' lowconf' : ''}">`
     + `${pts[i] ? `<span class="ptno">Point ${pts[i]}</span> ` : ''}${lineHtml(l)}</li>`).join('')

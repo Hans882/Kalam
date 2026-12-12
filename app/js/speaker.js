@@ -25,7 +25,7 @@ export function transliterate(text) {
 const hasTamil = (s) => /[஀-௿]/.test(s);
 const langOf = (v) => (v.lang || '').replace('_', '-');
 
-export function createSpeaker({ onSpoken = () => {}, onStateChange = () => {} } = {}) {
+export function createSpeaker({ onSpoken = () => {}, onStateChange = () => {}, onVoiceFallback = () => {} } = {}) {
   const synth = window.speechSynthesis;
   let voice = null;
   let mode = 'en'; // 'ta' | 'roman' | 'en'
@@ -47,20 +47,36 @@ export function createSpeaker({ onSpoken = () => {}, onStateChange = () => {} } 
     });
   }
 
+  const L = (v) => langOf(v).toLowerCase();
+  /**
+   * Voices that can speak English (and romanised Tamil), best first: Indian English, then Hindi voices
+   * (they read English text with an Indian accent), then any other English voice.
+   */
+  function englishVoices() {
+    const vs = voices();
+    return [...vs.filter((v) => L(v) === 'en-in'), ...vs.filter((v) => L(v) === 'hi-in'), ...vs.filter((v) => L(v).startsWith('en') && L(v) !== 'en-in')];
+  }
+  let preferredURI = null; // the invigilator's choice on the setup screen ('' or null = automatic)
+  const preferred = () => (preferredURI ? voices().find((v) => v.voiceURI === preferredURI) || null : null);
+
   function voiceInfo() {
     const vs = voices();
     return {
-      tamil: vs.find((v) => langOf(v).toLowerCase().startsWith('ta')) || null,
-      enIN: vs.find((v) => langOf(v) === 'en-IN') || null,
-      en: vs.find((v) => langOf(v).startsWith('en')) || null,
+      tamil: vs.find((v) => L(v).startsWith('ta')) || null,
+      enIN: vs.find((v) => L(v) === 'en-in') || null,
+      hindi: vs.find((v) => L(v) === 'hi-in') || null,
+      en: vs.find((v) => L(v).startsWith('en')) || null,
+      english: englishVoices()[0] || null, // what English and romanised Tamil will use automatically
+      english_all: englishVoices(),
     };
   }
 
   /** Pick a voice for the exam medium. Returns the speaking mode. */
   function configure(medium) {
     const v = voiceInfo();
-    if (medium === 'ta' && v.tamil) { voice = v.tamil; mode = 'ta'; } else {
-      voice = v.enIN || v.en || null;
+    const pick = preferred();
+    if (medium === 'ta' && v.tamil && !(pick && !L(pick).startsWith('ta'))) { voice = pick && L(pick).startsWith('ta') ? pick : v.tamil; mode = 'ta'; } else {
+      voice = (pick && !L(pick).startsWith('ta') ? pick : null) || v.english || null;
       mode = medium === 'ta' ? 'roman' : 'en';
     }
     return mode;
@@ -95,11 +111,35 @@ export function createSpeaker({ onSpoken = () => {}, onStateChange = () => {} } 
     const u = new SpeechSynthesisUtterance(item.spoken);
     if (voice) { u.voice = voice; u.lang = langOf(voice); } else u.lang = mode === 'en' ? 'en-IN' : 'ta-IN';
     u.rate = rate;
-    u.onend = () => finish(item, false);
-    u.onerror = (e) => finish(item, e.error === 'interrupted' || e.error === 'canceled');
+    // An online voice (Google's Chrome voices) fails without internet: it ends or errors without ever starting.
+    // Then switch to a voice installed on this computer and say the same thing again, so Kalam is never silent.
+    let started = false;
+    u.onstart = () => { started = true; };
+    const offlineFail = () => !started && voice && voice.localService === false && !item.retried;
+    u.onend = () => (offlineFail() ? retryLocal(item) : finish(item, false));
+    u.onerror = (e) => {
+      if (e.error === 'interrupted' || e.error === 'canceled') return finish(item, true);
+      return offlineFail() ? retryLocal(item) : finish(item, false);
+    };
     // Chrome occasionally never fires onend; don't let the flow hang.
     item.watchdog = setTimeout(() => finish(item, false), 4000 + (item.spoken.length * 110) / rate);
     synth.speak(u);
+  }
+
+  /** The current voice is online and failed: use the best installed voice from now on, and repeat this item. */
+  function retryLocal(item) {
+    if (current !== item) return;
+    clearTimeout(item.watchdog);
+    item.retried = true;
+    const vs = voices();
+    const local = (mode === 'ta' ? vs.find((v) => v.localService && L(v).startsWith('ta')) : null)
+      || englishVoices().find((v) => v.localService) || vs.find((v) => v.localService) || null;
+    const from = voice ? voice.name : 'default';
+    voice = local;
+    onVoiceFallback(from, local ? local.name : 'browser default');
+    current = null;
+    queue.unshift(item);
+    next();
   }
 
   /** Stop immediately and drop the queue. Pending promises resolve with { cancelled: true }. */
@@ -129,6 +169,14 @@ export function createSpeaker({ onSpoken = () => {}, onStateChange = () => {} } 
 
   return {
     ready, voiceInfo, configure, speak, stop, isEcho,
+    /** Voices for the setup-screen choice: Indian English, Hindi and Tamil first, then other English. */
+    listVoices: () => {
+      const vs = voices();
+      const tag = (v) => (L(v) === 'en-in' ? 'Indian English' : L(v) === 'hi-in' ? 'Hindi (reads English with an Indian accent)' : L(v).startsWith('ta') ? 'Tamil' : 'English');
+      return [...vs.filter((v) => L(v) === 'en-in'), ...vs.filter((v) => L(v) === 'hi-in'), ...vs.filter((v) => L(v).startsWith('ta')),
+        ...vs.filter((v) => L(v).startsWith('en') && L(v) !== 'en-in')].map((v) => ({ uri: v.voiceURI, name: v.name, lang: langOf(v), kind: tag(v), local: v.localService !== false }));
+    },
+    setPreferredVoice: (uri) => { preferredURI = uri || null; },
     get mode() { return mode; },
     get voiceName() { return voice ? `${voice.name} (${langOf(voice)})` : 'browser default'; },
     isSpeaking: () => !!current,

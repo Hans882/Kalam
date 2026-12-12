@@ -9,9 +9,9 @@ export const tests = [
     const c = countOutcomes([
       { outcome: 'confirmed' }, { outcome: 'confirmed' }, { outcome: 'spelled' }, { outcome: 'replaced' }, { outcome: 'deleted' },
       { outcome: 'verified' }, { outcome: 'alternative_chosen' }, { outcome: 'reheard' }, { outcome: 'kept_unconfirmed' },
-      { outcome: 'unverified_low_confidence' }, { outcome: 'something_else' },
+      { outcome: 'unverified_low_confidence' }, { outcome: 'option_chosen' }, { outcome: 'choice_counted' }, { outcome: 'something_else' },
     ]);
-    assert.deepEqual(c, { confirmed: 2, spelled: 1, replaced: 1, deleted: 1, deletedAnswer: 0, deletedLines: 0, verified: 1, alternativeChosen: 1, reheard: 1, keptUnconfirmed: 1, unverified: 1 });
+    assert.deepEqual(c, { confirmed: 2, spelled: 1, replaced: 1, deleted: 1, deletedAnswer: 0, deletedLines: 0, verified: 1, alternativeChosen: 1, reheard: 1, keptUnconfirmed: 1, unverified: 1, optionChosen: 1, choiceCounted: 1 });
   }],
   ['needsReview lists unverified low-confidence lines', () => {
     const r = needsReview(exam([{ lines: [line('Plants make food', { lowConf: true })] }, { lines: [] }]));

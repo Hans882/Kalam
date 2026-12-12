@@ -19,14 +19,21 @@ export function buildScript(exam, paper) {
   const el = document.createElement('div');
   el.className = 'script';
   const medium = exam.medium === 'ta' ? 'Tamil' : 'English';
+  const mt = (x) => (exam.medium === 'ta' ? x.ta : x.en);
+  const counted = exam.counted || {};
   const qs = paper.questions.map((q, i) => {
     const lines = exam.answers[i].lines;
+    // the unanswered part of an either/or is left out when the other part has an answer
+    if (q.type === 'choice' && !lines.length && paper.questions.some((o, j) => o.id === q.id && j !== i && exam.answers[j].lines.length)) return '';
     const pts = pointNumbers(lines);
     const inPoint = (j) => pts.slice(0, j).some(Boolean); // continuation of an earlier point
     const body = lines.length
       ? lines.map((l, j) => `<p class="${pts[j] ? 'pt' : inPoint(j) ? 'cont' : ''}">${pts[j] ? `<b>${pts[j]}.</b> ` : ''}${esc(l.text)}</p>`).join('')
       : '<p class="empty">(No answer)</p>';
-    return `<section class="sq"><h3>Q${i + 1}. ${esc(exam.medium === 'ta' ? q.ta : q.en)}</h3>${body}</section>`;
+    const marks = q.marks != null ? ` <span class="marks">[${q.marks} mark${q.marks === 1 ? '' : 's'}]</span>` : '';
+    const note = q.type === 'choice' && counted[q.id] ? ` <span class="marks">${counted[q.id] === q.part ? '(counts)' : '(not counted)'}</span>` : '';
+    const opts = q.type === 'mcq' ? `<p class="opts">${q.options.map((o) => `(${esc(o.key)}) ${esc(mt(o))}`).join('&nbsp;&nbsp; ')}</p>` : '';
+    return `<section class="sq"><h3>Q${esc(q.label || i + 1)}. ${esc(mt(q))}${marks}${note}</h3>${opts}${body}</section>`;
   }).join('');
   const rows = exam.history.map((h) => `<tr><td>${esc(new Date(h.time).toLocaleTimeString())}</td><td>Q${h.question}</td><td>${h.line ?? ''}</td>
     <td>${esc(h.heard)}</td><td>${esc(h.spelled || h.suggestion)}</td><td>${esc(h.outcome)}</td></tr>`).join('');
@@ -35,6 +42,7 @@ export function buildScript(exam, paper) {
   el.innerHTML = `
     <header><h1>Kalam — Answer Script</h1>
       <table class="meta"><tr><td>Student</td><td>${esc(exam.name)}</td><td>Subject</td><td>${esc(exam.subject)}</td></tr>
+      <tr><td>Paper</td><td colspan="3">${esc(paper.title || '')}</td></tr>
       <tr><td>Medium</td><td>${medium}</td><td>Date / time</td><td>${esc(new Date(exam.startedAt).toLocaleString())}</td></tr>
       <tr><td>Duration used</td><td colspan="3">${durationUsed(exam)}</td></tr></table></header>
     ${qs}

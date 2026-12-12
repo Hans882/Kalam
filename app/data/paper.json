@@ -1,10 +1,63 @@
 {
+  "title": "Sample paper: Class 10 Science (Tamil Nadu SSLC format)",
+  "board": "Tamil Nadu SSLC",
   "subject": "Class 10 Science",
   "short": "Science",
   "minutes": 30,
-  "questions": [
-    { "id": 1, "en": "What is photosynthesis?", "ta": "ஒளிச்சேர்க்கை என்றால் என்ன?", "roman": "Olicherkkai endraal enna?" },
-    { "id": 2, "en": "Name the parts of the human heart.", "ta": "மனித இதயத்தின் பாகங்களைக் குறிப்பிடுக.", "roman": "Manidha idhayaththin paagangalai kurippiduga." },
-    { "id": 3, "en": "Explain Ohm's law with its formula.", "ta": "ஓம் விதியை அதன் சூத்திரத்துடன் விளக்குக.", "roman": "Ohm vidhiyai adhan soothiraththudan vilakkuga." }
+  "sections": [
+    {
+      "id": "I", "title": "Choose the correct answer", "marks_each": 1,
+      "questions": [
+        {
+          "id": "1", "type": "mcq", "marks": 1,
+          "en": "The unit of resistance is", "ta": "மின்தடையின் அலகு", "roman": "Minthadaiyin alagu",
+          "options": [
+            { "key": "a", "en": "volt", "ta": "வோல்ட்", "roman": "volt" },
+            { "key": "b", "en": "ampere", "ta": "ஆம்பியர்", "roman": "ampere" },
+            { "key": "c", "en": "ohm", "ta": "ஓம்", "roman": "ohm" },
+            { "key": "d", "en": "watt", "ta": "வாட்", "roman": "watt" }
+          ]
+        },
+        {
+          "id": "2", "type": "mcq", "marks": 1,
+          "en": "The gas released by plants during photosynthesis is", "ta": "ஒளிச்சேர்க்கையின் போது தாவரங்கள் வெளியிடும் வாயு", "roman": "Olicherkkaiyin podhu thaavarangal veliyidum vaayu",
+          "options": [
+            { "key": "a", "en": "carbon dioxide", "ta": "கார்பன் டை ஆக்சைடு", "roman": "carbon dioxide" },
+            { "key": "b", "en": "oxygen", "ta": "ஆக்சிஜன்", "roman": "oxygen" },
+            { "key": "c", "en": "nitrogen", "ta": "நைட்ரஜன்", "roman": "nitrogen" },
+            { "key": "d", "en": "hydrogen", "ta": "ஹைட்ரஜன்", "roman": "hydrogen" }
+          ]
+        },
+        {
+          "id": "3", "type": "mcq", "marks": 1,
+          "en": "The chamber of the heart that pumps blood to the whole body is the", "ta": "உடல் முழுவதற்கும் இரத்தத்தை செலுத்தும் இதய அறை", "roman": "Udal muzhuvadharkum raththaththai seluththum idhaya arai",
+          "options": [
+            { "key": "a", "en": "right atrium", "ta": "வலது ஆரிக்கிள்", "roman": "valadhu aaricle" },
+            { "key": "b", "en": "left atrium", "ta": "இடது ஆரிக்கிள்", "roman": "idadhu aaricle" },
+            { "key": "c", "en": "right ventricle", "ta": "வலது வென்ட்ரிக்கிள்", "roman": "valadhu ventricle" },
+            { "key": "d", "en": "left ventricle", "ta": "இடது வென்ட்ரிக்கிள்", "roman": "idadhu ventricle" }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "II", "title": "Answer in brief", "marks_each": 2,
+      "questions": [
+        { "id": "14", "type": "short", "marks": 2, "en": "What is photosynthesis?", "ta": "ஒளிச்சேர்க்கை என்றால் என்ன?", "roman": "Olicherkkai endraal enna?" },
+        { "id": "15", "type": "short", "marks": 2, "en": "Why do plants need chlorophyll for photosynthesis?", "ta": "ஒளிச்சேர்க்கைக்கு தாவரங்களுக்கு பச்சையம் ஏன் தேவை?", "roman": "Olicherkkaikku thaavarangalukku pachaiyam en thevai?" }
+      ]
+    },
+    {
+      "id": "III", "title": "Answer in detail", "marks_each": 5,
+      "questions": [
+        {
+          "id": "34", "type": "choice", "marks": 5,
+          "parts": [
+            { "key": "a", "en": "Explain Ohm's law with its formula.", "ta": "ஓம் விதியை அதன் சூத்திரத்துடன் விளக்குக.", "roman": "Ohm vidhiyai adhan soothiraththudan vilakkuga." },
+            { "key": "b", "en": "Name the parts of the human heart and their functions.", "ta": "மனித இதயத்தின் பாகங்களையும் அவற்றின் பணிகளையும் குறிப்பிடுக.", "roman": "Manidha idhayaththin paagangalaiyum avatrin panigalaiyum kurippiduga." }
+          ]
+        }
+      ]
+    }
   ]
 }

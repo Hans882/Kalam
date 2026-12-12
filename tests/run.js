@@ -9,13 +9,14 @@ import { tests as fixesTests } from './fixes.test.js';
 import { tests as tamilScriptTests } from './tamil-script.test.js';
 import { tests as v7Tests } from './v7.test.js';
 import { tests as replaceTests } from './replace.test.js';
+import { tests as paperTests } from './paper.test.js';
 
 // The same aliases file the app loads at boot.
 setAliases(JSON.parse(readFileSync(new URL('../app/data/aliases.json', import.meta.url), 'utf8')));
 
 let pass = 0;
 let fail = 0;
-for (const [name, fn] of [...commandTests, ...glossaryTests, ...reportTests, ...dictationTests, ...fixesTests, ...tamilScriptTests, ...v7Tests, ...replaceTests]) {
+for (const [name, fn] of [...commandTests, ...glossaryTests, ...reportTests, ...dictationTests, ...fixesTests, ...tamilScriptTests, ...v7Tests, ...replaceTests, ...paperTests]) {
   try {
     await fn();
     pass++;

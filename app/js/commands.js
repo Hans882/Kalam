@@ -123,11 +123,21 @@ const K = {
   help: ['உதவி', 'udhavi', 'uthavi', 'help', 'commands'],
   edit: ['replace', 'edit', 'மாற்று', 'maatru', 'maathu', 'change', 'correct'],
   submit: ['சப்மிட', 'submit', 'sabmit'],
+  // real board paper: either/or parts and multiple-choice options
+  option: ['ஆப்ஷ', 'ஆப்ச', 'option', 'opshan', 'opsan', 'obshan'],
+  part: ['பார்ட்', 'பகுதி', 'part', 'paguthi', 'bagam', 'bhagam'],
+  answering: ['எழுதுற', 'எழுதறே', 'எழுதப்போற', 'ezhudhur', 'ezhuthur', 'ezhudharen', 'answering', 'choose', 'choosing', 'select', 'pick',
+    'attempt', 'attempting', 'doing'],
 };
 K.readish = [...K.read, ...K.repeat];
+K.partword = [...K.part, ...K.answering];
 
 /** Intent table: all `req` groups must match; `opt` groups add to the score. Order breaks ties. */
 const INTENTS = [
+  { intent: 'CHOOSE_PART', req: ['partword', 'NUMBER', 'LETTER'], opt: ['question'] },
+  { intent: 'CHOOSE_PART', req: ['partword', 'LETTER'], opt: [] },
+  { intent: 'OPTION', req: ['option', 'LETTER'], opt: ['answer'] },
+  { intent: 'OPTION', req: ['answer', 'LETTER'], opt: [] },
   { intent: 'READ_QUESTION', req: ['question', 'NUMBER'], opt: ['read'] },
   { intent: 'DELETE_LINES', req: ['delete', 'last', 'line', 'COUNT'], opt: [] },
   { intent: 'DELETE_LINES', req: ['delete', 'line', 'COUNT'], opt: ['last'] },
@@ -172,11 +182,34 @@ const NUMBERS = [
 /** Find a question number in tokens (digits, Tamil, romanised Tamil, English). */
 export function parseNumber(toks) {
   for (const t of toks) {
-    if (/^\d+$/.test(t)) return parseInt(t, 10);
+    if (/^\d+[a-z]?$/.test(t)) return parseInt(t, 10); // "34" or "34b"
     const d = t.match(/^(?:q|question)(\d+)$/);
     if (d) return parseInt(d[1], 10);
     for (const [n, ta, exact, stems] of NUMBERS) {
       if (ta.some((x) => t.startsWith(x)) || exact.includes(t) || stems.some((x) => t.startsWith(x))) return n;
+    }
+  }
+  return null;
+}
+
+// Letter names for parts and options: English letter names, and Tamil-script ones from the ta-IN recogniser.
+const LETTER_WORDS = { ay: 'a', ae: 'a', ey: 'a', bee: 'b', be: 'b', bi: 'b', see: 'c', sea: 'c', si: 'c', cee: 'c', dee: 'd', di: 'd',
+  'ஏ': 'a', 'எ': 'a', 'பி': 'b', 'பீ': 'b', 'சி': 'c', 'சீ': 'c', 'டி': 'd', 'டீ': 'd' };
+export const letterOf = (t) => (/^[a-z]$/.test(t) ? t : LETTER_WORDS[t] || null);
+
+/**
+ * The part or option letter in a command: "34b", "34 b", "part b", "option c", "ஆப்ஷன் சி".
+ * Only a letter right after a number or after an option/part word counts, so the "i" of "I'm answering" is never a letter.
+ */
+export function parseLetter(toks) {
+  for (let i = 0; i < toks.length; i++) {
+    const t = toks[i];
+    const glued = t.match(/^\d+([a-z])$/);
+    if (glued) return glued[1];
+    const after = /^\d+$/.test(t) || [...K.option, ...K.part, 'answer'].some((kw) => tokMatch(t, kw));
+    if (after && i + 1 < toks.length) {
+      const l = letterOf(toks[i + 1]);
+      if (l) return l;
     }
   }
   return null;
@@ -257,6 +290,7 @@ function prepare(raw) {
 }
 
 function helpTopic(toks) {
+  if (hasAny(toks, K.option) || hasAny(toks, K.part) || hasAny(toks, ['mark', 'மார்க்'])) return 'paper';
   if (hasAny(toks, K.spell)) return 'spell';
   if (hasAny(toks, K.delete) || hasAny(toks, K.edit)) return 'edit';
   if (hasAny(toks, K.time) || hasAny(toks, K.next) || hasAny(toks, K.prev) || hasAny(toks, K.left)) return 'nav';
@@ -264,7 +298,7 @@ function helpTopic(toks) {
   return null;
 }
 
-function matchIntent(toks, fuzzy) {
+function matchIntent(toks, fuzzy, rawLetter = null) {
   const has = (g) => hasAny(toks, K[g], fuzzy);
   if (has('help')) {
     const topic = helpTopic(toks.filter((t) => !K.help.some((kw) => tokMatch(t, kw))));
@@ -272,16 +306,19 @@ function matchIntent(toks, fuzzy) {
   }
   const num = parseNumber(toks);
   const count = parseCount(toks);
+  const letter = rawLetter ?? parseLetter(toks); // found before filler words ("a") are dropped
   let best = null;
   for (const def of INTENTS) {
-    const ok = def.req.every((g) => (g === 'NUMBER' ? num !== null : g === 'COUNT' ? count !== null : has(g)));
+    const ok = def.req.every((g) => (g === 'NUMBER' ? num !== null : g === 'COUNT' ? count !== null : g === 'LETTER' ? letter !== null : has(g)));
     if (!ok) continue;
     const score = def.req.length * 2 + def.opt.filter(has).length;
     if (!best || score > best.score) best = { def, score };
   }
   if (!best) return { intent: 'UNKNOWN' };
   const out = { intent: best.def.intent };
-  if (out.intent === 'READ_QUESTION') out.n = num;
+  if (out.intent === 'READ_QUESTION') { out.n = num; if (letter) out.part = letter; }
+  if (out.intent === 'CHOOSE_PART') { out.part = letter; if (num !== null) out.n = num; }
+  if (out.intent === 'OPTION') out.option = letter;
   if (out.intent === 'DELETE_LINES') out.n = count;
   if ((out.intent === 'READ_LINE' || out.intent === 'DELETE_LINE') && has('last')) out.last = true;
   return out;
@@ -324,11 +361,13 @@ export function parseCommand(rest, opts = {}) {
   if (/^(re|ree|ri|rip|ripe|rey|rp|where|were|wear|we|are)$/.test(raw[a]) && /^(place|plays|lace)$/.test(raw[a + 1] || '')) return { intent: 'UNKNOWN' }; // "where place" = replace, not WHERE_AM_I
   const toks = prepare(raw);
   if (!toks.length) return { intent: 'UNKNOWN' };
+  // the part/option letter comes from the words as heard: "a" is also a filler word and would be lost
+  const rawLetter = parseLetter(raw.map((t) => wordRev.get(t) || t));
   const al = aliasCommand(toks, opts);
   if (al) return al;
-  const exact = matchIntent(toks, false);
+  const exact = matchIntent(toks, false, rawLetter);
   if (exact.intent !== 'UNKNOWN' || opts.strict) return exact;
-  return matchIntent(toks, true);
+  return matchIntent(toks, true, rawLetter);
 }
 
 /** 'yes' | 'no' | null. "No" wins if both appear ("not correct"). Used only while Kalam is waiting for an answer. */

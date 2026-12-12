@@ -65,6 +65,25 @@
                 <label><input type="radio" name="medium" value="en"><span><b>English</b><small>English medium</small></span></label>
               </fieldset>
               <p class="muted small">Tamil medium listens in Tamil. If the student will mostly speak English, choose English.</p>
+              <details id="paper-panel" class="more paper-panel">
+                <summary>Exam paper: <span id="paper-name">sample paper</span></summary>
+                <p class="muted small">Paste the paper as text or JSON, or upload a .txt or .json file, then press Check paper. Sections, marks, options (a–d) and "OR" are understood; the format is in docs/USAGE.md.</p>
+                <label class="field"><span class="sr-only">Paper text</span>
+                  <textarea id="paper-text" rows="8" spellcheck="false" placeholder="Section I [1 mark each]&#10;1. The unit of resistance is&#10;a) volt  b) ampere  c) ohm  d) watt&#10;Section II [2 marks each]&#10;14. What is photosynthesis?&#10;Section III [5 marks each]&#10;34. (a) Explain Ohm's law with its formula.&#10;OR&#10;(b) Name the parts of the human heart."></textarea>
+                </label>
+                <div class="row">
+                  <label class="btn secondary small file-btn" for="paper-file">Upload file</label>
+                  <input id="paper-file" type="file" accept=".txt,.json,text/plain,application/json" class="sr-only">
+                  <button id="paper-check" class="btn small" type="button">Check paper</button>
+                  <button id="paper-sample" class="btn ghost small" type="button">Use sample paper</button>
+                </div>
+                <div id="paper-errors" class="paper-errors" role="alert" hidden></div>
+                <div id="paper-preview" class="paper-preview" aria-live="polite"></div>
+                <div class="row">
+                  <button id="paper-use" class="btn small" type="button" hidden>Use this paper</button>
+                  <button id="paper-readthrough" class="btn secondary small" type="button">Read through once</button>
+                </div>
+              </details>
             </div>
           </div>
 
@@ -76,6 +95,13 @@
               <button id="btn-mictest" class="btn secondary">Test microphone &amp; speaker</button>
               <p id="mictest-out" class="mictest" aria-live="polite"></p>
               <ul id="voice-check" class="chips"></ul>
+              <div class="voice-row">
+                <label class="field">Kalam's voice
+                  <select id="in-voice"></select>
+                </label>
+                <button id="btn-voice-try" class="btn secondary small" type="button">Hear it</button>
+              </div>
+              <p id="voice-install-tip" class="note-warn" hidden>For an Indian accent that also works without internet, add a voice in Windows: Settings → Time &amp; language → Speech → Add voices → <b>English (India)</b> (Heera or Ravi) or <b>Hindi</b>. Then restart Chrome.</p>
               <p id="voice-warning" class="note-warn" hidden>Tamil voice not installed. Kalam will speak romanised Tamil with an Indian English voice.</p>
               <p id="rec-mode" class="muted small"></p>
             </div>
@@ -139,6 +165,7 @@
         <section class="card question">
           <h2 id="q-label" class="eyebrow"></h2>
           <p id="q-text" class="q-text"></p>
+          <ul id="q-options" class="q-options" hidden></ul>
         </section>
 
         <section class="card answer" aria-label="Current answer">

@@ -28,7 +28,21 @@ export const numTa = (n) => words(n, TA_U, TA_TEEN, TA_TENS, 'நூறு', '�
 /** Number to romanised Tamil words (0–199). */
 export const numRoman = (n) => words(n, RO_U, RO_TEEN, RO_TENS, 'nooru', 'nootri');
 
+/**
+ * A question label in words: 14 -> "பதினான்கு" / "pathinaalu" / "14"; "34 (b)" -> "முப்பத்தி நான்கு B".
+ * Plain numbers still work, so older callers that pass exam.q + 1 are unchanged.
+ */
+export const lab = (l, f) => {
+  const m = String(l).match(/^(\d+)\s*(?:\(?([a-z])\)?)?$/i);
+  if (!m) return String(l);
+  const n = f ? f(Number(m[1])) : m[1];
+  return m[2] ? `${n} ${m[2].toUpperCase()}` : n;
+};
+const labTa = (l) => lab(l, numTa);
+const labRo = (l) => lab(l, numRoman);
+const labEn = (l) => lab(l);
 const list = (nums, f) => nums.map(f).join(', ');
+const marksEn = (m) => (m == null ? '' : `${m} ${m === 1 ? 'mark' : 'marks'}`);
 
 /** Help is spoken in short layers: at most 4 commands at a time (see help.js). */
 const HELP_GROUPS = [
@@ -52,8 +66,13 @@ const HELP_GROUPS = [
     roman: ['Kalam, spell.', 'Appuram ezhuththukkal sollunga.', 'Kalam, mudinjudhu.', 'Kalam, pudhu point.'],
     en: ['Kalam, spell.', 'Then say the letters.', 'Kalam, done.', 'Kalam, new point.'],
   },
+  { // 4 the exam paper: question numbers, either/or parts, multiple choice
+    ta: ['கலாம், 34-வது கேள்வி.', 'கலாம், 34 b எழுதுறேன்.', 'கலாம், ஆப்ஷன் c.', 'கலாம், எந்த கேள்வி பாக்கி?'],
+    roman: ['Kalam, 34-vadhu kelvi.', 'Kalam, 34 b ezhudhuren.', 'Kalam, option c.', 'Kalam, endha kelvi baaki?'],
+    en: ['Kalam, question 34.', "Kalam, I'm answering 34 b.", 'Kalam, option c.', 'Kalam, which questions are left?'],
+  },
 ];
-export const HELP_TOPICS = { basic: 0, edit: 1, nav: 2, spell: 3 };
+export const HELP_TOPICS = { basic: 0, edit: 1, nav: 2, spell: 3, paper: 4 };
 export const HELP_GAP_MS = 600;
 export const HELP_GROUP_COUNT = HELP_GROUPS.length;
 
@@ -77,22 +96,69 @@ export const P = {
     en: `Hello ${name}. ${nq} questions, ${min} minutes. Say 'Kalam, help' anytime.`,
   }),
   welcomeBack: (name, q, min) => ({
-    ta: `மறுபடியும் வணக்கம் ${name}. கேள்வி ${numTa(q)}. ${numTa(min)} நிமிடம் இருக்கு.`,
-    roman: `Marupadiyum vanakkam ${name}. Kelvi ${numRoman(q)}. ${numRoman(min)} nimisham irukku.`,
-    en: `Welcome back ${name}. Question ${q}. ${min} minutes left.`,
+    ta: `மறுபடியும் வணக்கம் ${name}. கேள்வி ${labTa(q)}. ${numTa(min)} நிமிடம் இருக்கு.`,
+    roman: `Marupadiyum vanakkam ${name}. Kelvi ${labRo(q)}. ${numRoman(min)} nimisham irukku.`,
+    en: `Welcome back ${name}. Question ${labEn(q)}. ${min} minutes left.`,
   }),
-  question: (n, t) => ({ ta: `கேள்வி ${numTa(n)}. ${t.ta}`, roman: `Kelvi ${numRoman(n)}. ${t.roman}`, en: `Question ${n}. ${t.en}` }),
-  questionHeader: (n) => ({ ta: `கேள்வி ${numTa(n)}.`, roman: `Kelvi ${numRoman(n)}.`, en: `Question ${n}.` }),
+  question: (n, t) => ({ ta: `கேள்வி ${labTa(n)}. ${t.ta}`, roman: `Kelvi ${labRo(n)}. ${t.roman}`, en: `Question ${labEn(n)}. ${t.en}` }),
+  /** "Question 14, 2 marks. What is photosynthesis?" (marks left out when the paper gives none) */
+  questionMarks: (l, m, t) => ({
+    ta: `கேள்வி ${labTa(l)}${m == null ? '' : `, ${numTa(m)} மார்க்`}. ${t.ta}`,
+    roman: `Kelvi ${labRo(l)}${m == null ? '' : `, ${numRoman(m)} mark`}. ${t.roman}`,
+    en: `Question ${labEn(l)}${m == null ? '' : `, ${marksEn(m)}`}. ${t.en}`,
+  }),
+  /** Either/or: "Question 34, 5 marks. Choose A or B." */
+  choiceIntro: (id, m) => ({
+    ta: `கேள்வி ${labTa(id)}${m == null ? '' : `, ${numTa(m)} மார்க்`}. A அல்லது B, ஒன்றை எழுதுங்க.`,
+    roman: `Kelvi ${labRo(id)}${m == null ? '' : `, ${numRoman(m)} mark`}. A alladhu B, ondrai ezhudhunga.`,
+    en: `Question ${labEn(id)}${m == null ? '' : `, ${marksEn(m)}`}. Choose A or B.`,
+  }),
+  /** One part or option read aloud: "A. Explain Ohm's law." */
+  lettered: (key, t) => ({ ta: `${key.toUpperCase()}. ${t.ta}`, roman: `${key.toUpperCase()}. ${t.roman}`, en: `${key.toUpperCase()}. ${t.en}` }),
+  choosePartHint: (id) => ({
+    ta: `'கலாம், ${id} b எழுதுறேன்' சொல்லுங்க.`,
+    roman: `'Kalam, ${id} b ezhudhuren' sollunga.`,
+    en: `Say 'Kalam, I'm answering ${id} b'.`,
+  }),
+  partChosen: (l) => ({ ta: `${labTa(l)} எழுதுங்க.`, roman: `${labRo(l)} ezhudhunga.`, en: `Writing ${labEn(l)}.` }),
+  noPart: (id, k) => ({ ta: `கேள்வி ${labTa(id)}-ல ${k.toUpperCase()} இல்லை.`, roman: `Kelvi ${labRo(id)}-la ${k.toUpperCase()} illai.`, en: `Question ${id} has no part ${k.toUpperCase()}.` }),
+  notChoice: () => ({ ta: 'இந்த கேள்விக்கு A, B இல்லை.', roman: 'Indha kelvikku A, B illai.', en: 'This question has no parts.' }),
+  notMcq: () => ({ ta: 'இது option கேள்வி இல்லை.', roman: 'Idhu option kelvi illai.', en: 'This is not a choice question.' }),
+  noOption: (k) => ({ ta: `Option ${k.toUpperCase()} இல்லை.`, roman: `Option ${k.toUpperCase()} illai.`, en: `There is no option ${k.toUpperCase()}.` }),
+  /** The MCQ answer read back for a yes/no: "(C) ohm. Correct?" */
+  optionConfirm: (k, t) => ({ ta: `${k.toUpperCase()}, ${t.ta}. சரியா?`, roman: `${k.toUpperCase()}, ${t.roman}. Sari-aa?`, en: `${k.toUpperCase()}, ${t.en}. Correct?` }),
+  /** On a multiple-choice question, something that is not an option: "Say A, B, C or D." */
+  sayAnOption: (keys) => {
+    const k = keys.map((x) => x.toUpperCase());
+    const or = (w) => (k.length > 1 ? `${k.slice(0, -1).join(', ')} ${w} ${k[k.length - 1]}` : k[0]);
+    return { ta: `${or('அல்லது')} சொல்லுங்க.`, roman: `${or('alladhu')} sollunga.`, en: `Say ${or('or')}.` };
+  },
+  optionSaved: () => ({ ta: 'பதில் போட்டாச்சு.', roman: 'Badhil pottaachu.', en: 'Answer saved.' }),
+  /** At submit: both parts of an either/or have answers. Yes = (a) counts, no = (b). */
+  bothAnswered: (id) => ({
+    ta: `${labTa(id)} A, B ரெண்டும் எழுதியிருக்கீங்க. A-வை எடுக்கலாமா? இல்லைனா B.`,
+    roman: `${labRo(id)} A, B rendum ezhudhirukkeenga. A-vai edukkalaamaa? Illainaa B.`,
+    en: `${id} A and B both answered. Count A? No counts B.`,
+  }),
+  partCounts: (l) => ({ ta: `${labTa(l)} எடுத்துக்கிறேன்.`, roman: `${labRo(l)} eduththukkiren.`, en: `${labEn(l)} will count.` }),
+  /** "Question 15, 2 marks, is empty." for each unanswered question (list of { id, marks }). */
+  emptyWithMarks: (qs) => ({
+    ta: `${qs.map((q) => `கேள்வி ${labTa(q.id)}${q.marks == null ? '' : `, ${numTa(q.marks)} மார்க்`}`).join('; ')}, காலி.`,
+    roman: `${qs.map((q) => `Kelvi ${labRo(q.id)}${q.marks == null ? '' : `, ${numRoman(q.marks)} mark`}`).join('; ')}, kaali.`,
+    en: `${qs.map((q) => `Question ${q.id}${q.marks == null ? '' : `, ${marksEn(q.marks)}`}`).join('; ')}, ${qs.length > 1 ? 'are' : 'is'} empty.`,
+  }),
+  noSuchQNum: (n) => ({ ta: `கேள்வி ${labTa(n)} இல்லை.`, roman: `Kelvi ${labRo(n)} illai.`, en: `There is no question ${n}.` }),
+  questionHeader: (n) => ({ ta: `கேள்வி ${labTa(n)}.`, roman: `Kelvi ${labRo(n)}.`, en: `Question ${labEn(n)}.` }),
   lineItem: (n, text) => ({ ta: `${numTa(n)}. ${text}`, roman: `${numRoman(n)}. ${text}`, en: `${n}. ${text}` }),
   raw: (text) => ({ ta: text, roman: text, en: text }),
-  answerEmpty: (n) => ({ ta: `கேள்வி ${numTa(n)}, பதில் இல்லை.`, roman: `Kelvi ${numRoman(n)}, badhil illai.`, en: `Question ${n}: no answer.` }),
+  answerEmpty: (n) => ({ ta: `கேள்வி ${labTa(n)}, பதில் இல்லை.`, roman: `Kelvi ${labRo(n)}, badhil illai.`, en: `Question ${labEn(n)}: no answer.` }),
   noSuchQ: () => ({ ta: 'அந்த கேள்வி இல்லை.', roman: 'Andha kelvi illai.', en: 'No such question.' }),
   firstQ: () => ({ ta: 'இதுதான் முதல் கேள்வி.', roman: 'Idhu thaan mudhal kelvi.', en: 'This is the first question.' }),
   lastQ: () => ({ ta: 'இதுதான் கடைசி கேள்வி.', roman: 'Idhu thaan kadaisi kelvi.', en: 'This is the last question.' }),
   whereAmI: (q, nq, lines, min) => ({
-    ta: `கேள்வி ${numTa(q)}, மொத்தம் ${numTa(nq)}. ${lines ? `${numTa(lines)} வரி எழுதியிருக்கீங்க.` : 'இன்னும் எழுதல.'} ${numTa(min)} நிமிடம் இருக்கு.`,
-    roman: `Kelvi ${numRoman(q)}, mothaam ${numRoman(nq)}. ${lines ? `${numRoman(lines)} vari ezhudhirukkeenga.` : 'Innum ezhudhala.'} ${numRoman(min)} nimisham irukku.`,
-    en: `Question ${q} of ${nq}. ${lines ? `${lines} ${lines === 1 ? 'line' : 'lines'} written.` : 'Nothing written yet.'} ${min} ${min === 1 ? 'minute' : 'minutes'} left.`,
+    ta: `கேள்வி ${labTa(q)}, மொத்தம் ${numTa(nq)}. ${lines ? `${numTa(lines)} வரி எழுதியிருக்கீங்க.` : 'இன்னும் எழுதல.'} ${numTa(min)} நிமிடம் இருக்கு.`,
+    roman: `Kelvi ${labRo(q)}, mothaam ${numRoman(nq)}. ${lines ? `${numRoman(lines)} vari ezhudhirukkeenga.` : 'Innum ezhudhala.'} ${numRoman(min)} nimisham irukku.`,
+    en: `Question ${labEn(q)} of ${nq}. ${lines ? `${lines} ${lines === 1 ? 'line' : 'lines'} written.` : 'Nothing written yet.'} ${min} ${min === 1 ? 'minute' : 'minutes'} left.`,
   }),
   rateFastest: () => ({ ta: 'இதுதான் அதிக வேகம்.', roman: 'Idhuthaan adhiga vegam.', en: 'That is the fastest.' }),
   rateSlowest: () => ({ ta: 'இதுதான் மெதுவான வேகம்.', roman: 'Idhuthaan medhuvaana vegam.', en: 'That is the slowest.' }),
@@ -138,14 +204,14 @@ export const P = {
   noLine: () => ({ ta: 'இன்னும் எதுவும் எழுதல.', roman: 'Innum edhuvum ezhudhala.', en: 'Nothing written yet.' }),
   deleteConfirm: (line) => ({ ta: `${line}. Delete பண்ணலாமா?`, roman: `${line}. Delete pannalaamaa?`, en: `${line}. Delete?` }),
   deleteAnswerConfirm: (q, k) => ({
-    ta: `கேள்வி ${numTa(q)} பதில் முழுசும், ${numTa(k)} வரி. Delete பண்ணலாமா?`,
-    roman: `Kelvi ${numRoman(q)} badhil muzhusum, ${numRoman(k)} vari. Delete pannalaamaa?`,
-    en: `Delete the whole answer to question ${q}, ${k} ${k === 1 ? 'line' : 'lines'}?`,
+    ta: `கேள்வி ${labTa(q)} பதில் முழுசும், ${numTa(k)} வரி. Delete பண்ணலாமா?`,
+    roman: `Kelvi ${labRo(q)} badhil muzhusum, ${numRoman(k)} vari. Delete pannalaamaa?`,
+    en: `Delete the whole answer to question ${labEn(q)}, ${k} ${k === 1 ? 'line' : 'lines'}?`,
   }),
   deleteLinesConfirm: (q, n) => ({
-    ta: `கேள்வி ${numTa(q)}, கடைசி ${numTa(n)} வரி. Delete பண்ணலாமா?`,
-    roman: `Kelvi ${numRoman(q)}, kadaisi ${numRoman(n)} vari. Delete pannalaamaa?`,
-    en: `Delete the last ${n} lines of question ${q}?`,
+    ta: `கேள்வி ${labTa(q)}, கடைசி ${numTa(n)} வரி. Delete பண்ணலாமா?`,
+    roman: `Kelvi ${labRo(q)}, kadaisi ${numRoman(n)} vari. Delete pannalaamaa?`,
+    en: `Delete the last ${n} lines of question ${labEn(q)}?`,
   }),
   deleted: () => ({ ta: 'Delete ஆச்சு.', roman: 'Delete aachu.', en: 'Deleted.' }),
   deletedAnswer: () => ({ ta: 'பதில் delete ஆச்சு.', roman: 'Badhil delete aachu.', en: 'Answer deleted.' }),
@@ -160,8 +226,8 @@ export const P = {
   timeLeft: (n) => ({ ta: `${numTa(n)} நிமிடம் இருக்கு.`, roman: `${numRoman(n)} nimisham irukku.`, en: `${n} minutes left.` }),
   warn: (n) => ({ ta: `${numTa(n)} நிமிடம் தான் இருக்கு.`, roman: `${numRoman(n)} nimisham thaan irukku.`, en: `Only ${n} minutes left.` }),
   pending: (nums) => ({
-    ta: `கேள்வி ${list(nums, numTa)}-க்கு பதில் இல்லை.`,
-    roman: `Kelvi ${list(nums, numRoman)}-kku badhil illai.`,
+    ta: `கேள்வி ${list(nums, labTa)}-க்கு பதில் இல்லை.`,
+    roman: `Kelvi ${list(nums, labRo)}-kku badhil illai.`,
     en: `Question ${nums.join(', ')} ${nums.length > 1 ? 'are' : 'is'} not answered.`,
   }),
   allAnswered: () => ({ ta: 'எல்லாத்துக்கும் பதில் இருக்கு.', roman: 'Ellaathukkum badhil irukku.', en: 'All answered.' }),
@@ -172,8 +238,8 @@ export const P = {
     en: 'Read your whole script first?',
   }),
   submitSummary: (k, total, empty) => ({
-    ta: `${numTa(total)}-ல ${numTa(k)} கேள்விக்கு பதில். ${empty.length ? `கேள்வி ${list(empty, numTa)} காலி. ` : ''}Submit பண்ணலாமா?`,
-    roman: `${numRoman(total)}-la ${numRoman(k)} kelvikku badhil. ${empty.length ? `Kelvi ${list(empty, numRoman)} kaali. ` : ''}Submit pannalaamaa?`,
+    ta: `${numTa(total)}-ல ${numTa(k)} கேள்விக்கு பதில். ${empty.length ? `கேள்வி ${list(empty, labTa)} காலி. ` : ''}Submit பண்ணலாமா?`,
+    roman: `${numRoman(total)}-la ${numRoman(k)} kelvikku badhil. ${empty.length ? `Kelvi ${list(empty, labRo)} kaali. ` : ''}Submit pannalaamaa?`,
     en: `${k} of ${total} answered. ${empty.length ? `Question ${empty.join(', ')} empty. ` : ''}Submit now?`,
   }),
   submitted: () => ({ ta: 'Submit ஆச்சு. நன்றி.', roman: 'Submit aachu. Nandri.', en: 'Submitted. Thank you.' }),

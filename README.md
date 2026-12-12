@@ -48,6 +48,7 @@ No microphone, or not Chrome? Open `http://localhost:8080/?dev=1&minutes=5` and 
 
 ## Features
 
+- **Real board paper.** Sections, marks, multiple-choice options and either/or questions in the Tamil Nadu SSLC format. The invigilator pastes or uploads a paper (text or JSON), sees a preview and can have Kalam read it through once. Commands: *"Kalam, question 34"* (reads it with its marks), *"Kalam, I'm answering 34 b"*, *"Kalam, option c"*; at submit Kalam asks which part counts if both were answered and names empty questions with their marks.
 - **Spoken start.** Language, practice and exam start are all chosen by voice. Kalam reads the first question straight away.
 - **Wake-word commands.** Anything that starts with "Kalam" is a command; everything else is dictation. Commands work in Tamil script, romanised Tamil and English.
 - **Voice read-back.** Sentences the recogniser is unsure of are read back and the student says yes or no. A "no" offers the recogniser's second guess.
@@ -99,7 +100,7 @@ More in [docs/USAGE.md](docs/USAGE.md#known-limits).
 node tests/run.js
 ```
 
-265 plain-Node tests with no dependencies: wake-word detection, every command in Tamil script, romanised Tamil and English, aliases, glossary matching, undo, help, the verification report and the dictation pipeline. Real microphones and speech output are covered by [docs/MANUAL_TEST_CHECKLIST.md](docs/MANUAL_TEST_CHECKLIST.md).
+291 plain-Node tests with no dependencies: wake-word detection, every command in Tamil script, romanised Tamil and English, aliases, glossary matching, undo, help, the verification report, the dictation pipeline and the paper parser. Real microphones and speech output are covered by [docs/MANUAL_TEST_CHECKLIST.md](docs/MANUAL_TEST_CHECKLIST.md).
 
 ## Project layout
 

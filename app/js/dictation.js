@@ -131,6 +131,11 @@ export function createDictation(ctx) {
       flush();
       return ctx.runCommand({ intent: 'UNKNOWN' }, text);
     }
+    // A multiple-choice question takes only an option (letter or option text), confirmed first; never free text.
+    if (text.trim() && ctx.answerMcq && ctx.answerMcq(text, alternatives)) {
+      heard('mcq answer');
+      return;
+    }
     // Plain dictation. A "Kalam" in the middle that matched no command stays part of the sentence.
     if (!text.trim() || (confidence > 0 && confidence < 0.4)) {
       ctx.log(`Noise / low confidence (${confidence.toFixed(2)}): "${text}"`);

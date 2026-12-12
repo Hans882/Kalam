@@ -32,6 +32,9 @@ export function createExam({ name, medium, minutes, paper, verifyAll = false, co
     remainingSec: minutes * 60,
     q: 0,
     answers: paper.questions.map(() => ({ lines: [], cursor: -1, nextPoint: false })),
+    paper, // the paper this exam uses (kept so a resumed exam gets the same questions, even a pasted one)
+    labels: paper.questions.map((q, i) => q.label || String(i + 1)), // "14", "34 (b)": names used in history and reports
+    counted: {}, // either/or questions answered twice: which part counts, e.g. { "34": "a" }
     history: [],
     incidents: [],
     commandsUsed: 0,
@@ -124,10 +127,13 @@ export function pruneFlags(line) {
 }
 
 export function addHistory(exam, entry) {
-  exam.history.push({ time: new Date().toISOString(), question: exam.q + 1, ...entry });
+  exam.history.push({ time: new Date().toISOString(), question: qLabel(exam), ...entry });
 }
 
-export const unanswered = (exam) => exam.answers.map((a, i) => (a.lines.length ? null : i + 1)).filter(Boolean);
+/** The paper name of answer slot q ("14", "34 (b)"); older saved exams fall back to the position. */
+export const qLabel = (exam, q = exam.q) => (exam.labels && exam.labels[q]) || q + 1;
+
+export const unanswered = (exam) => exam.answers.map((a, i) => (a.lines.length ? null : qLabel(exam, i))).filter(Boolean);
 
 /** Compute display numbers for points: returns array (per line) of point number or null. */
 export function pointNumbers(lines) {
