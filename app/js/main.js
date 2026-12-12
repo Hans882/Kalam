@@ -1,5 +1,5 @@
 // main.js — boot, screen switching, command execution and wiring.
-import { createExam, answer, currentLine, findLine, pushUndo, undo, deleteCurrentLine, deleteAnswerLines, deleteLastLines, addHistory, pointNumbers, pruneFlags, addLine, qLabel } from './state.js';
+import { createExam, answer, currentLine, findLine, pushUndo, undo, deleteCurrentLine, deleteAnswerLines, deleteLastLines, addHistory, pointNumbers, pruneFlags, addLine, qLabel, wordStats } from './state.js';
 import { normalizePaper, loadPaper, paperStats, questionGroups, findSlot, groupOf, unansweredGroups, doubleAnswered, matchOption } from './paper.js';
 import { setAliases, hasWakeWord, parseYesNo } from './commands.js';
 import { createHelp } from './help.js';
@@ -1076,6 +1076,17 @@ async function execute(cmd, raw) {
   switch (cmd.intent) {
     case 'READ_QUESTION': return goToQuestion(cmd.n, cmd.part);
     case 'CHOOSE_PART': return choosePart(cmd.n ?? null, cmd.part);
+    // 2. marks and word count: strictly factual
+    case 'MARKS': {
+      if (cmd.n == null) return say(P.marksOf(slotOf().label, slotOf().marks));
+      const i = findSlot(paper, cmd.n, cmd.part || null);
+      return i < 0 ? say(P.noSuchQNum(cmd.n)) : say(P.marksOf(slotOf(i).label, slotOf(i).marks));
+    }
+    case 'WORD_COUNT': { const st = wordStats(a.lines); return say(P.wordCount(st.words, st.lines)); }
+    case 'TOTAL_MARKS': {
+      const s = paperStats(paper);
+      return say(P.totalMarks(s.questions, s.marks, s.questions - unansweredGroups(paper, exam.answers).length));
+    }
     case 'OPTION': return chooseOption(cmd.option);
     case 'REPEAT': return readQuestion();
     case 'SLOWER': return changeRate(-1);

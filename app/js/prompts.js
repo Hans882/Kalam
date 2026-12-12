@@ -28,6 +28,14 @@ export const numTa = (n) => words(n, TA_U, TA_TEEN, TA_TENS, 'நூறு', '�
 /** Number to romanised Tamil words (0–199). */
 export const numRoman = (n) => words(n, RO_U, RO_TEEN, RO_TENS, 'nooru', 'nootri');
 
+const EN_DIGITS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'];
+/** A fingerprint code read one character at a time: "4F2A-91C7" -> "four, F, two, A, dash, nine, one, C, seven". */
+export const spellCode = (code) => {
+  const one = (c, digit, dash) => (/\d/.test(c) ? digit(Number(c)) : c === '-' ? dash : c.toUpperCase());
+  const s = (digit, dash) => [...String(code)].map((c) => one(c, digit, dash)).join(', ');
+  return { ta: s(numTa, 'கோடு'), roman: s(numRoman, 'kodu'), en: s((d) => EN_DIGITS[d], 'dash') };
+};
+
 /**
  * A question label in words: 14 -> "பதினான்கு" / "pathinaalu" / "14"; "34 (b)" -> "முப்பத்தி நான்கு B".
  * Plain numbers still work, so older callers that pass exam.q + 1 are unchanged.
@@ -71,8 +79,18 @@ const HELP_GROUPS = [
     roman: ['Kalam, 34-vadhu kelvi.', 'Kalam, 34 b ezhudhuren.', 'Kalam, option c.', 'Kalam, endha kelvi baaki?'],
     en: ['Kalam, question 34.', "Kalam, I'm answering 34 b.", 'Kalam, option c.', 'Kalam, which questions are left?'],
   },
+  { // 5 checking: review room, marks, words
+    ta: ['கலாம், சரிபார்.', 'கலாம், எத்தனை மார்க்?', 'கலாம், எத்தனை வார்த்தை?', 'கலாம், மொத்த மார்க்?'],
+    roman: ['Kalam, saripaar.', 'Kalam, ethanai mark?', 'Kalam, ethanai vaarthai?', 'Kalam, mottha mark?'],
+    en: ['Kalam, review.', 'Kalam, how many marks?', 'Kalam, how many words?', 'Kalam, total marks?'],
+  },
+  { // 6 writing tools: formula, rough work, paragraphs
+    ta: ['கலாம், சூத்திரம்.', 'கலாம், rough வேலை.', 'கலாம், பதிலுக்கு போ.', 'கலாம், புது paragraph.'],
+    roman: ['Kalam, soothiram.', 'Kalam, rough velai.', 'Kalam, badhilukku po.', 'Kalam, pudhu paragraph.'],
+    en: ['Kalam, formula.', 'Kalam, rough work.', 'Kalam, back to answer.', 'Kalam, new paragraph.'],
+  },
 ];
-export const HELP_TOPICS = { basic: 0, edit: 1, nav: 2, spell: 3, paper: 4 };
+export const HELP_TOPICS = { basic: 0, edit: 1, nav: 2, spell: 3, paper: 4, review: 5, write: 6 };
 export const HELP_GAP_MS = 600;
 export const HELP_GROUP_COUNT = HELP_GROUPS.length;
 
@@ -147,6 +165,76 @@ export const P = {
     roman: `${qs.map((q) => `Kelvi ${labRo(q.id)}${q.marks == null ? '' : `, ${numRoman(q.marks)} mark`}`).join('; ')}, kaali.`,
     en: `${qs.map((q) => `Question ${q.id}${q.marks == null ? '' : `, ${marksEn(q.marks)}`}`).join('; ')}, ${qs.length > 1 ? 'are' : 'is'} empty.`,
   }),
+  // ---- 2. marks and word count: facts only, never a judgement about length or content ----
+  marksOf: (l, m) => (m == null
+    ? { ta: `கேள்வி ${labTa(l)}-க்கு மார்க் கொடுக்கல.`, roman: `Kelvi ${labRo(l)}-kku mark kodukkala.`, en: `Question ${labEn(l)} has no marks given.` }
+    : { ta: `கேள்வி ${labTa(l)}, ${numTa(m)} மார்க்.`, roman: `Kelvi ${labRo(l)}, ${numRoman(m)} mark.`, en: `Question ${labEn(l)} is ${marksEn(m)}.` }),
+  wordCount: (w, l) => ({
+    ta: `${numTa(w)} வார்த்தை, ${numTa(l)} வரி.`,
+    roman: `${numRoman(w)} vaarthai, ${numRoman(l)} vari.`,
+    en: `${w} ${w === 1 ? 'word' : 'words'}, ${l} ${l === 1 ? 'line' : 'lines'}.`,
+  }),
+  totalMarks: (q, m, a) => ({
+    ta: `${numTa(q)} கேள்வி, ${numTa(m)} மார்க். ${numTa(a)} எழுதியாச்சு.`,
+    roman: `${numRoman(q)} kelvi, ${numRoman(m)} mark. ${numRoman(a)} ezhudhiyaachu.`,
+    en: `${q} questions, ${m} marks. ${a} answered.`,
+  }),
+  // ---- 3. fingerprint code, read character by character ----
+  codeIs: (chars) => ({ ta: `உங்க code: ${chars.ta}.`, roman: `Ungal code: ${chars.roman}.`, en: `Your code: ${chars.en}.` }),
+  // ---- 4. scribe check ----
+  scribeKeepYours: (said, written) => ({
+    ta: `நீங்க சொன்னது '${said}'. எழுதியது '${written}'. உங்களுடையதா?`,
+    roman: `Neenga sonnadhu '${said}'. Ezhudhiyadhu '${written}'. Ungaludaiyadhaa?`,
+    en: `You said '${said}'. Written '${written}'. Keep yours?`,
+  }),
+  scribeMissing: (said) => ({ ta: `'${said}' எழுதல. சேர்க்கலாமா?`, roman: `'${said}' ezhudhala. Serkkalaamaa?`, en: `You said '${said}'. Not written. Add it?` }),
+  scribeExtra: (written) => ({ ta: `'${written}' நீங்க சொல்லல. நீக்கலாமா?`, roman: `'${written}' neenga sollala. Neekkalaamaa?`, en: `'${written}' written, not said. Remove it?` }),
+  scribeChanged: () => ({ ta: 'மாத்திட்டேன்.', roman: 'Maaththitten.', en: 'Changed.' }),
+  scribeNoStudent: () => ({ ta: 'மாணவர் இன்னும் பேசல.', roman: 'Maanavar innum pesala.', en: 'Student has not spoken yet.' }),
+  // ---- 4a. review room ----
+  reviewCount: (n) => ({
+    ta: `${numTa(n)} வரி சரிபார்க்கணும். ஆரம்பிக்கலாமா?`,
+    roman: `${numRoman(n)} vari saripaarkkanum. Aarambikkalaamaa?`,
+    en: `${n} ${n === 1 ? 'line needs' : 'lines need'} checking. Start?`,
+  }),
+  reviewNone: () => ({ ta: 'சரிபார்க்க எதுவும் இல்லை.', roman: 'Saripaarkka edhuvum illai.', en: 'Nothing needs checking.' }),
+  reviewItem: (l, text, why) => ({ ta: `கேள்வி ${labTa(l)}. ${text}. ${why.ta}.`, roman: `Kelvi ${labRo(l)}. ${text}. ${why.roman}.`, en: `Question ${labEn(l)}. ${text}. ${why.en}.` }),
+  whyWord: (w) => ({ ta: `${w} சந்தேகம்`, roman: `${w} sandhegam`, en: `${w} unsure` }),
+  whyUnclear: () => ({ ta: 'தெளிவில்லை', roman: 'Thelivillai', en: 'Unclear' }),
+  whyHomophone: (w) => ({ ta: `${w}, சரிபாருங்க`, roman: `${w}, saripaarunga`, en: `${w}, check the word` }),
+  whyScribe: () => ({ ta: 'Scribe வேற மாதிரி எழுதினார்', roman: 'Scribe vera maadhiri ezhudhinaar', en: 'Scribe wrote it differently' }),
+  reviewAsk: () => ({ ta: 'வெச்சுக்கவா, spell, இல்ல delete?', roman: 'Vechukkavaa, spell, illa delete?', en: 'Keep, spell, or delete?' }),
+  reviewNoWord: () => ({ ta: 'Spell பண்ண வார்த்தை இல்லை.', roman: 'Spell panna vaarthai illai.', en: 'No word to spell here.' }),
+  reviewDone: () => ({ ta: 'சரிபார்ப்பு முடிஞ்சுது.', roman: 'Saripaarppu mudinjudhu.', en: 'Review finished.' }),
+  reviewStopped: () => ({ ta: 'சரிபார்ப்பு நிறுத்தியாச்சு.', roman: 'Saripaarppu niruththiyaachu.', en: 'Review stopped.' }),
+  submitUnchecked: (n) => ({
+    ta: `${numTa(n)} வரி சரிபார்க்கல. இப்போ பாக்கலாமா?`,
+    roman: `${numRoman(n)} vari saripaarkkala. Ippo paakkalaamaa?`,
+    en: `${n} ${n === 1 ? 'line' : 'lines'} unchecked. Review now?`,
+  }),
+  // ---- 4b. soundcheck ----
+  passportSpeaker: () => ({ ta: 'Kalam ஒலி சோதனை.', roman: 'Kalam oli sodhanai.', en: 'Kalam sound check.' }),
+  passportSay: () => ({
+    ta: 'சொல்லுங்க: தாவரங்கள் சூரிய ஒளியில் உணவு தயாரிக்கின்றன.',
+    roman: 'Sollunga: Thaavarangal sooriya oliyil unavu thayaarikkindrana.',
+    en: 'Please say: Plants make food using sunlight.',
+  }),
+  passportHeard: (t) => ({ ta: `கேட்டது: ${t}. சரியா?`, roman: `Kettadhu: ${t}. Sari-aa?`, en: `I heard: ${t}. Is that right?` }),
+  // ---- 5. formula ----
+  formulaStart: () => ({ ta: 'சூத்திரம் சொல்லுங்க.', roman: 'Soothiram sollunga.', en: 'Say the formula.' }),
+  formulaConfirm: (words) => ({ ta: `${words}. சரியா?`, roman: `${words}. Sari-aa?`, en: `${words}. Correct?` }),
+  formulaRetry: () => ({ ta: 'திரும்ப சொல்லுங்க.', roman: 'Thirumba sollunga.', en: 'Say it again.' }),
+  formulaNotRead: () => ({ ta: 'சூத்திரம் புரியல. திரும்ப சொல்லுங்க.', roman: 'Soothiram puriyala. Thirumba sollunga.', en: 'No formula heard. Say it again.' }),
+  formulaSaved: () => ({ ta: 'சூத்திரம் எழுதியாச்சு.', roman: 'Soothiram ezhudhiyaachu.', en: 'Formula written.' }),
+  // ---- 6. trained-scribe habits ----
+  homophoneNumber: (n) => ({ ta: `எண் ${n}-ஆ?`, roman: `Enn ${n}-aa?`, en: `The number ${n}?` }),
+  homophoneKeep: (w) => ({ ta: `'${w}' எழுதியிருக்கு. சரியா?`, roman: `'${w}' ezhudhirukku. Sari-aa?`, en: `Written '${w}'. Keep it?` }),
+  nameSpell: (w) => ({ ta: `'${w}', பெயரா? Spell பண்ணலாமா?`, roman: `'${w}', peyaraa? Spell pannalaamaa?`, en: `'${w}', a name. Spell it?` }),
+  newParagraph: () => ({ ta: 'புது paragraph.', roman: 'Pudhu paragraph.', en: 'New paragraph.' }),
+  // ---- 7. rough work ----
+  roughOn: () => ({ ta: 'Rough work. மார்க் இல்லை.', roman: 'Rough work. Mark illai.', en: 'Rough work. Not for marking.' }),
+  roughOff: () => ({ ta: 'பதிலுக்கு வந்தாச்சு.', roman: 'Badhilukku vandhaachu.', en: 'Back to the answer.' }),
+  roughEmpty: () => ({ ta: 'Rough work இல்லை.', roman: 'Rough work illai.', en: 'No rough work yet.' }),
   noSuchQNum: (n) => ({ ta: `கேள்வி ${labTa(n)} இல்லை.`, roman: `Kelvi ${labRo(n)} illai.`, en: `There is no question ${n}.` }),
   questionHeader: (n) => ({ ta: `கேள்வி ${labTa(n)}.`, roman: `Kelvi ${labRo(n)}.`, en: `Question ${labEn(n)}.` }),
   lineItem: (n, text) => ({ ta: `${numTa(n)}. ${text}`, roman: `${numRoman(n)}. ${text}`, en: `${n}. ${text}` }),

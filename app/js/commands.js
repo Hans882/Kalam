@@ -128,12 +128,32 @@ const K = {
   part: ['பார்ட்', 'பகுதி', 'part', 'paguthi', 'bagam', 'bhagam'],
   answering: ['எழுதுற', 'எழுதறே', 'எழுதப்போற', 'ezhudhur', 'ezhuthur', 'ezhudharen', 'answering', 'choose', 'choosing', 'select', 'pick',
     'attempt', 'attempting', 'doing'],
+  // marks and word count (factual only)
+  marks: ['மார்க்', 'மதிப்பெண்', 'mark', 'maark', 'mathippen', 'madhippen'],
+  total: ['மொத்த', 'total', 'mottham', 'motham', 'mothaa', 'motha', 'mottha', 'motta', 'overall'],
+  words: ['வார்த்தை', 'வார்த்த', 'வேர்ட்', 'word', 'vaarthai', 'varthai', 'vaarththai'],
+  // review room, formula, paragraph, rough work
+  review: ['சரிபார்', 'ரிவ்யூ', 'review', 'saripaar', 'sari paar', 'check', 'verify'],
+  formula: ['சூத்திர', 'ஃபார்முல', 'பார்முல', 'formula', 'soothiram', 'suthiram', 'soothram', 'equation'],
+  paragraph: ['பத்தி', 'பாரா', 'பாராகிரா', 'paragraph', 'para', 'pathi'],
+  rough: ['ரஃப்', 'ராஃப்', 'ரஃப', 'rough', 'raf', 'scratch'],
+  goBack: ['போ', 'back', 'return', 'go', 'po', 'thirumbi'],
 };
 K.readish = [...K.read, ...K.repeat];
 K.partword = [...K.part, ...K.answering];
 
 /** Intent table: all `req` groups must match; `opt` groups add to the score. Order breaks ties. */
 const INTENTS = [
+  { intent: 'TOTAL_MARKS', req: ['total', 'marks'], opt: [] },
+  { intent: 'MARKS', req: ['marks', 'NUMBER'], opt: ['question'] },
+  { intent: 'MARKS', req: ['marks'], opt: ['question'] },
+  { intent: 'READ_ROUGH', req: ['rough', 'readish'], opt: [] },
+  { intent: 'BACK_TO_ANSWER', req: ['goBack', 'answer'], opt: [] },
+  { intent: 'ROUGH', req: ['rough'], opt: [] },
+  { intent: 'NEW_PARAGRAPH', req: ['new', 'paragraph'], opt: [] },
+  { intent: 'STOP_REVIEW', req: ['stop', 'review'], opt: [] },
+  { intent: 'REVIEW', req: ['review'], opt: ['answer', 'all', 'my'] },
+  { intent: 'FORMULA', req: ['formula'], opt: [] },
   { intent: 'CHOOSE_PART', req: ['partword', 'NUMBER', 'LETTER'], opt: ['question'] },
   { intent: 'CHOOSE_PART', req: ['partword', 'LETTER'], opt: [] },
   { intent: 'OPTION', req: ['option', 'LETTER'], opt: ['answer'] },
@@ -165,6 +185,7 @@ const INTENTS = [
   { intent: 'STOP', req: ['stop'], opt: [] },
   { intent: 'SPELL', req: ['spell'], opt: [] },
   { intent: 'SPELL_END', req: ['done'], opt: [] },
+  { intent: 'WORD_COUNT', req: ['words'], opt: [] },
   { intent: 'HELP', req: ['help'], opt: [] },
   { intent: 'SUBMIT', req: ['submit'], opt: [] },
 ];
@@ -290,7 +311,9 @@ function prepare(raw) {
 }
 
 function helpTopic(toks) {
-  if (hasAny(toks, K.option) || hasAny(toks, K.part) || hasAny(toks, ['mark', 'மார்க்'])) return 'paper';
+  if (hasAny(toks, K.review) || hasAny(toks, K.marks) || hasAny(toks, K.words)) return 'review';
+  if (hasAny(toks, K.formula) || hasAny(toks, K.rough) || hasAny(toks, K.paragraph)) return 'write';
+  if (hasAny(toks, K.option) || hasAny(toks, K.part)) return 'paper';
   if (hasAny(toks, K.spell)) return 'spell';
   if (hasAny(toks, K.delete) || hasAny(toks, K.edit)) return 'edit';
   if (hasAny(toks, K.time) || hasAny(toks, K.next) || hasAny(toks, K.prev) || hasAny(toks, K.left)) return 'nav';
@@ -319,6 +342,7 @@ function matchIntent(toks, fuzzy, rawLetter = null) {
   if (out.intent === 'READ_QUESTION') { out.n = num; if (letter) out.part = letter; }
   if (out.intent === 'CHOOSE_PART') { out.part = letter; if (num !== null) out.n = num; }
   if (out.intent === 'OPTION') out.option = letter;
+  if (out.intent === 'MARKS' && num !== null) { out.n = num; if (letter) out.part = letter; }
   if (out.intent === 'DELETE_LINES') out.n = count;
   if ((out.intent === 'READ_LINE' || out.intent === 'DELETE_LINE') && has('last')) out.last = true;
   return out;
@@ -499,4 +523,25 @@ export function isSpellingLike(text) {
   if (toks.length < 2) return false;
   const letterish = toks.filter((t) => /^[a-z]$/.test(t) || LETTER_NAMES[t] || ['capital', 'double', 'for'].includes(t));
   return letterish.length / toks.length >= 0.6;
+}
+
+// ---------- Review Room answers ----------
+const REVIEW_WORDS = {
+  stop: ['stop', 'நிறுத்த', 'நில்', 'nillu', 'niruthu', 'exit', 'leave', 'quit'],
+  next: ['next', 'skip', 'அடுத்த', 'adutha', 'aduththa', 'later'],
+  spell: ['spell', 'ஸ்பெல்', 'spelling'],
+  delete: ['delete', 'remove', 'erase', 'நீக்க', 'டெலி', 'டெலீ', 'டிலீ', 'அழி', 'neekku', 'azhi'],
+  keep: ['keep', 'keeping', 'kept', 'வெச்சு', 'வைச்சு', 'வச்சு', 'vechu', 'vechuko', 'vachuko', 'irukkattum', 'இருக்கட்டும்', 'fine', 'correct'],
+};
+/**
+ * What the student chose in the Review Room: 'keep' | 'spell' | 'delete' | 'next' | 'stop' | null.
+ * yes also means keep. Works with or without Kalam in front.
+ */
+export function parseReviewChoice(text) {
+  const toks = tokens(stripWake(text).rest);
+  if (!toks.length || toks.length > 6) return null;
+  for (const k of ['stop', 'next', 'spell', 'delete', 'keep']) {
+    if (REVIEW_WORDS[k].some((kw) => toks.some((t) => tokMatch(t, kw)))) return k;
+  }
+  return parseYesNo(text) === 'yes' ? 'keep' : null;
 }

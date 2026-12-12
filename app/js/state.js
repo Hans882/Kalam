@@ -140,3 +140,9 @@ export function pointNumbers(lines) {
   let n = 0;
   return lines.map((l) => (l.point ? ++n : null));
 }
+
+/** Words and lines in a list of answer lines (facts only; used by "Kalam, how many words?"). */
+export function wordStats(lines) {
+  const words = lines.reduce((n, l) => n + String(l.text || '').split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).length, 0);
+  return { words, lines: lines.length };
+}

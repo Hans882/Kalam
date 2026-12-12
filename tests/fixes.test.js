@@ -296,12 +296,12 @@ export const tests = [
     assert.equal(P.helpMore().en, "Say 'Kalam, help' again for more.");
     assert.match(P.helpMore().ta, /கலாம், உதவி/);
   }],
-  ['saying help again moves through editing, navigation, spelling and the paper, then starts over', async () => {
+  ['saying help again moves through every layer (editing, navigation, spelling, paper, review, writing tools), then starts over', async () => {
     const said = [];
     const h = createHelp({ say: async (p) => { said.push(p.en); return { cancelled: false }; }, sleep: async () => {} });
     const firsts = [];
     for (let i = 0; i < HELP_GROUP_COUNT + 1; i++) { said.length = 0; await h.speak(); firsts.push(said[0]); }
-    assert.deepEqual(firsts, ['Kalam, read question two.', 'Kalam, read this line.', 'Kalam, next question.', 'Kalam, spell.', 'Kalam, question 34.', 'Kalam, read question two.']);
+    assert.deepEqual(firsts, ['Kalam, read question two.', 'Kalam, read this line.', 'Kalam, next question.', 'Kalam, spell.', 'Kalam, question 34.', 'Kalam, review.', 'Kalam, formula.', 'Kalam, read question two.']);
   }],
   ['every layer has at most 4 commands and fits in about 12 seconds (Tamil, romanised and English)', () => {
     for (let g = 0; g < HELP_GROUP_COUNT; g++) {
